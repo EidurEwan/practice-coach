@@ -451,8 +451,7 @@ the system is square.
 
 ### Brand mark
 Three joined drops, each bigger than the last, as the time grows before a topic is back:
-plum, green and blue. Large, as the app icon, it has the outline all drops have. Small, in
-the side panel and a browser tab, it has none, as that would only blur it. It is drawn by the same code as the
+plum, green and blue. It has no outline at any size, unlike the drops on the pages. It is drawn by the same code as the
 drops on Today (`mobile/src/ui/logo.tsx`), and the images in `mobile/assets` are the same
 drawing. The name beside it is Unbounded Bold, the only thing that is. On a phone it is the first line of
 Today, with a short date and Settings at the other end. Chrome, not an

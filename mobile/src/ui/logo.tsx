@@ -9,8 +9,8 @@ import { Row, Txt } from './primitives';
 
 /**
  * Three drops, each bigger than the last, as the time grows before a topic is
- * back. The images in `assets` are this same drawing (see `assets/logo.svg`),
- * the large ones with an outline.
+ * back. The images in `assets` are this same drawing (see `assets/logo.svg`).
+ * None of them has an outline: the drops on the pages do, the logo does not.
  */
 const DROPS: Drop[] = [
   { key: 'large', color: HUES[0], x: 0, y: 0, r: 42, stretch: 0 },
@@ -19,10 +19,7 @@ const DROPS: Drop[] = [
 ];
 const BOX = { x: -120, y: -43, width: 163, height: 126 };
 
-/**
- * The mark on its own. The name stands beside it, so it says nothing itself.
- * It has no outline: this small, that is one pale pixel, which only blurs it.
- */
+/** The mark on its own. The name stands beside it, so it says nothing itself. */
 export function Mark({ height }: { height: number }) {
   const id = useDrawId();
   return (
