@@ -84,7 +84,11 @@ web, `1`–`4` rate in the order of the beads and `Esc` leaves.
 
 **Plan** lists the next two weeks by day, free days left out, only dates that
 are already set (`comingDays` in `src/engine/session.ts`). When more is due than
-the day holds, one button moves what can wait.
+the day holds, one button moves what can wait. Exams are on it, and days off can
+be set from it. When an exam is further off, a row of long drops shows how full each
+week up to the last one will be (`src/engine/weeks.ts`). That is an estimate: it
+takes every answer to be OK, and brings topics round before their exam as
+`arrange` does.
 
 **Subjects** shows each subject as a circle, bigger the more topics it has. It
 opens to its topics by how well they hold: Shaky, Getting there or Strong, the

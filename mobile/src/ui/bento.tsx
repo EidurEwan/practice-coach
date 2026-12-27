@@ -25,10 +25,14 @@ const Inside = createContext(0);
 /** The width inside the panel this is on, for what has to be drawn to size. */
 export const usePanelWidth = () => useContext(Inside);
 
-/** What belongs together, on one surface over the coloured world. */
-export function Panel({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
+/** What belongs together, on one surface over the coloured world. `width` is what the panel has across, for what is drawn to size in it. */
+export function Panel({ children, style, width }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; width?: number }) {
   const t = useTheme();
-  return <View style={[{ backgroundColor: t.c.surf, borderRadius: radius.card, paddingHorizontal: EDGE, paddingVertical: 16 }, style]}>{children}</View>;
+  return (
+    <View style={[{ backgroundColor: t.c.surf, borderRadius: radius.card, paddingHorizontal: EDGE, paddingVertical: 16 }, style]}>
+      {width ? <Inside.Provider value={width - 2 * EDGE}>{children}</Inside.Provider> : children}
+    </View>
+  );
 }
 
 const LONG = 76;

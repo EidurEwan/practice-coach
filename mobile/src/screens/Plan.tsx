@@ -1,14 +1,19 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
-import { addDays, daysBetween, formatLong, formatShort } from '../engine/dates';
-import { comingDays, PlanDay } from '../engine/session';
+import { addDays, daysBetween, formatLong, formatShort, formatWithYear, weekStart } from '../engine/dates';
+import { offLabel } from '../engine/daysOff';
+import { comingDays, PLAN_DAYS, PlanDay } from '../engine/session';
+import { busiest, WeeksAhead, weeksAhead } from '../engine/weeks';
 import { useNav } from '../nav/router';
 import { useStore } from '../store/store';
 import { useTheme } from '../theme/theme';
+import { space } from '../theme/tokens';
 import { Panel } from '../ui/bento';
+import { DaysOffPicker } from '../ui/DaysOff';
 import { Strand } from '../ui/drops';
-import { PrimaryButton, Row, TextButton, Txt } from '../ui/primitives';
-import { Screen, TitleBar } from '../ui/shell';
+import { LineItem, PrimaryButton, Row, TextButton, Txt } from '../ui/primitives';
+import { Screen, Sheet, TitleBar, useWide } from '../ui/shell';
+import { WeekDrops } from '../ui/weekDrops';
 
 /** Rows a day shows before it counts the rest, so one heavy day cannot bury the week. */
 const ROWS = 8;
@@ -17,8 +22,12 @@ const ROWS = 8;
 export function PlanScreen() {
   const t = useTheme();
   const nav = useNav();
-  const { doc, day, plan } = useStore();
+  const { doc, day, plan, updateSettings } = useStore();
   const { days, later } = useMemo(() => comingDays(doc, plan), [doc, plan]);
+  const ahead = useMemo(() => weeksAhead(doc, day), [doc, day]);
+  // Until then the exams are all in the days above.
+  const beyond = !!ahead && daysBetween(day, ahead.exams[ahead.exams.length - 1].day) >= PLAN_DAYS;
+  const [picking, setPicking] = useState(false);
   // A day that turns up while the page is open got there by "Move", so its drops arrive.
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(true), []);
@@ -28,7 +37,7 @@ export function PlanScreen() {
 
   return (
     <Screen>
-      <TitleBar title="Plan" subtitle={days.length ? 'The next two weeks.' : undefined} />
+      <TitleBar title="Plan" subtitle={days.length ? 'The next two weeks.' : undefined} right={hasSubject ? <TextButton label="Days off" color={t.c.tx} onPress={() => setPicking(true)} /> : null} />
       {days.length ? (
         // One day under the other at any width: a plan is read in the order it happens.
         <View style={{ gap: 12, marginTop: 22 }}>
@@ -54,7 +63,51 @@ export function PlanScreen() {
           {`${later} more ${later === 1 ? 'topic comes' : 'topics come'} back after that.`}
         </Txt>
       ) : null}
+      {ahead && beyond ? <Weeks ahead={ahead} today={day} /> : null}
+
+      <Sheet open={picking} onClose={() => setPicking(false)}>
+        <Txt v="sheetTitle">Days off</Txt>
+        <Txt v="secondary" c={t.c.mut} style={{ marginTop: 4, marginBottom: 8 }}>
+          Nothing is planned on them. What was moves to the days around.
+        </Txt>
+        <DaysOffPicker value={doc.settings.days_off} day={day} onChange={(days_off) => updateSettings({ days_off })} />
+        <PrimaryButton label="Done" onPress={() => setPicking(false)} style={{ marginTop: 16 }} />
+      </Sheet>
     </Screen>
+  );
+}
+
+/** What lies past the two weeks: how full each week is, and the exams and days off it leads to. */
+function Weeks({ ahead, today }: { ahead: WeeksAhead; today: string }) {
+  const t = useTheme();
+  const { weeks, exams, breaks } = ahead;
+  const window = useWindowDimensions().width - (useWide() ? space.side : 0);
+  const width = Math.min(window, space.column) - 2 * space.gutter;
+  const top = busiest(weeks);
+  const about = top ? `about ${top.count} ${top.count === 1 ? 'topic' : 'topics'}` : '';
+  const busy = !top ? '' : top.from === weekStart(today) ? `This week is the busiest, with ${about}.` : `The busiest is the week of ${formatShort(top.from).split(' ').slice(1).join(' ')}, with ${about}.`;
+  const listed = addDays(today, PLAN_DAYS);
+  const rows = [
+    ...exams.filter((e) => e.day >= listed).map((e) => ({ key: `${e.skill.id} exam`, on: e.day, color: t.hue(e.skill.hue_index), title: `${e.skill.name} exam`, note: daysBetween(today, e.day) < 300 ? formatShort(e.day) : formatWithYear(e.day) })),
+    ...breaks.filter((b) => b.from >= listed).map((b) => ({ key: b.from, on: b.from, color: t.c.edge, title: b.from === b.to ? 'Day off' : 'Days off', note: offLabel(b) })),
+  ].sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0));
+  return (
+    <>
+      <Txt v="section" style={{ marginTop: 32, marginBottom: 12 }}>
+        Up to your last exam
+      </Txt>
+      <Panel width={width}>
+        <WeekDrops weeks={weeks} label={`The next ${weeks.length} weeks. ${busy}`} />
+        {busy ? (
+          <Txt v="secondary" c={t.c.mut} style={{ marginTop: 6, marginBottom: 8 }}>
+            {`${busy} This is an estimate.`}
+          </Txt>
+        ) : null}
+        {rows.map((r) => (
+          <LineItem key={r.key} color={r.color} title={r.title} note={r.note} />
+        ))}
+      </Panel>
+    </>
   );
 }
 
@@ -95,7 +148,7 @@ function DayRow({ d, today, arriving }: { d: PlanDay; today: string; arriving: b
               color: t.hue(l.skill.hue_index),
               joined: true,
               children: (
-                <Txt v={now ? 'rowTitle' : 'body'} accessibilityLabel={`${l.title}, ${l.skill.name}`} style={{ paddingVertical: 5 }}>
+                <Txt v={now || l.exam ? 'rowTitle' : 'body'} accessibilityLabel={l.exam ? l.title : `${l.title}, ${l.skill.name}`} style={{ paddingVertical: 5 }}>
                   {l.title}
                 </Txt>
               ),

@@ -173,6 +173,9 @@ finished. There is nothing to choose: the hanging drops have no names and cannot
 - **On a big screen panels are one liquid grid.** Progress, a subject's levels and
   Settings go two or three across, every row filled, and necks hold the panels together
   (`mobile/src/ui/bento.tsx`). Plan does not: days are read in order, so they stay in one column. Today stays one drop however wide it is.
+- **The weeks on Plan are long drops** standing side by side, taller the fuller the week, in
+  ink because a week belongs to no one subject. An exam sits on top in its subject's colour,
+  and days off as a pale one (`mobile/src/ui/weekDrops.tsx`).
 - **Nothing else.** Drops are flat colour: no shine, glints or shadows. No borders or
   dividers, but for the drops on Today and the subject circles: those have a 4.5px
   outline in a light tint of their own colour, and what touches shares one line around the

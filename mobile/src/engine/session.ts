@@ -1,7 +1,7 @@
 import { breaksOf, isOff, lastOn, nextOn } from './arrange';
 import { addDays, Day, dayOf, daysBetween } from './dates';
 import { Genre } from './genres';
-import { activeTopics, Plan, PlanItem, schedulingSkills } from './plan';
+import { activeTopics, examsAhead, Plan, PlanItem, schedulingSkills } from './plan';
 import { Doc, Homework, Skill } from './types';
 
 /**
@@ -166,8 +166,8 @@ export function oneMore(plan: Plan): number {
   return Math.max(0, plan.done - plan.capacity) + 1;
 }
 
-export type PlanLine = { key: string; title: string; skill: Skill };
-/** `off` is set on the first of some days off, and is the last of them. Such an entry has no lines, or only deadlines. */
+export type PlanLine = { key: string; title: string; skill: Skill; exam?: boolean };
+/** `off` is set on the first of some days off, and is the last of them. Such an entry has no lines, or only deadlines and exams. */
 export type PlanDay = { day: Day; lines: PlanLine[]; off?: Day };
 
 /** The Plan page looks this far ahead, today included. */
@@ -176,7 +176,8 @@ export const PLAN_DAYS = 14;
 /**
  * What each coming day holds, days with nothing left out. Only dates that are
  * already set: the reviews after those depend on how the next ones go. A
- * deadline is listed on its own day however far off it is. Days off are one
+ * deadline is listed on its own day however far off it is. An exam comes first
+ * on its day. Days off are one
  * entry, on the first of them or today. Takes an arranged document.
  */
 export function comingDays(doc: Doc, plan: Plan): { days: PlanDay[]; later: number } {
@@ -184,6 +185,8 @@ export function comingDays(doc: Doc, plan: Plan): { days: PlanDay[]; later: numb
   const until = addDays(today, PLAN_DAYS - 1);
   const byDay = new Map<Day, PlanLine[]>();
   const put = (day: Day, line: PlanLine) => byDay.set(day, [...(byDay.get(day) ?? []), line]);
+
+  for (const e of examsAhead(doc, today)) if (e.day <= until) put(e.day, { key: `${e.skill.id}-exam`, title: `${e.skill.name} exam`, skill: e.skill, exam: true });
 
   const steps = stepsFor(doc, plan);
   for (const s of steps) {

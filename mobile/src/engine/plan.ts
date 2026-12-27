@@ -103,6 +103,19 @@ export function targetOf(doc: Doc, skill: Skill): Day | null {
   return skill.target_date ?? doc.settings.exam_date;
 }
 
+export type Exam = { day: Day; skill: Skill };
+
+/** Every exam from `day` on, the first one first. The date in Settings only counts for a subject with something in it. */
+export function examsAhead(doc: Doc, day: Day): Exam[] {
+  const filled = new Set(activeTopics(doc, day).map((t) => t.skill_id));
+  return schedulingSkills(doc, day)
+    .flatMap((skill) => {
+      const exam = targetOf(doc, skill);
+      return exam && exam >= day && (skill.target_date || filled.has(skill.id)) ? [{ day: exam, skill }] : [];
+    })
+    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+}
+
 function inDeadlineWindow(doc: Doc, skill: Skill, day: Day): boolean {
   const target = targetOf(doc, skill);
   if (!target) return false;

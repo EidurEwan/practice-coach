@@ -159,6 +159,21 @@ describe('Plan', () => {
     expect(texts()).toEqual(expect.arrayContaining(['Today', 'Day off', 'Add topics']));
   });
 
+  test('an exam further off has its own line, with the weeks up to it', () => {
+    given(doc({ skills: [{ ...maths, target_date: addDays(DAY, 40) }], topics: [due('a')] }), { kind: 'normal' });
+    comingDays.mockImplementation(real.comingDays);
+    show(<PlanScreen />);
+    expect(texts()).toEqual(expect.arrayContaining(['Up to your last exam', 'Maths exam', 'Now', 'Sep', 'Days off']));
+  });
+
+  test('an exam within the two weeks is only in the days', () => {
+    given(doc({ skills: [{ ...maths, target_date: addDays(DAY, 4) }], topics: [due('a')] }), { kind: 'normal' });
+    comingDays.mockImplementation(real.comingDays);
+    show(<PlanScreen />);
+    expect(texts()).toContain('Maths exam');
+    expect(page()).not.toContain('Up to your last exam');
+  });
+
   test('what is over the limit is only said on a normal day', () => {
     const d = doc({ skills: [maths], topics: [due('a'), due('b')] });
     d.settings.daily_capacity = 1;
