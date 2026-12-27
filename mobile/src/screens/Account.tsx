@@ -59,7 +59,8 @@ export function AccountScreen({
   };
 
   const leave = () => {
-    if (from === 'onboarding') nav.go({ name: 'onboarding', step: 5 });
+    // An account that was set up before has nothing left to ask.
+    if (from === 'onboarding') nav.go(store.doc.settings.onboarded ? { name: 'today' } : { name: 'onboarding', step: 1 });
     else nav.go({ name: 'settings' });
   };
 
@@ -201,7 +202,6 @@ export function AccountScreen({
               placeholder="you@school.edu"
               autoCapitalize="none"
               keyboardType="email-address"
-              bordered
             />
             {hasPassword ? (
               <View>
@@ -213,7 +213,6 @@ export function AccountScreen({
                   placeholder="At least 8 characters"
                   autoCapitalize="none"
                   secure
-                  bordered
                 />
                 {/* An empty field has not failed anything yet — "Too short"
                     before a keystroke is an accusation, not feedback. */}

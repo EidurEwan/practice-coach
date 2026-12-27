@@ -1,25 +1,34 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { BackHandler } from 'react-native';
+import { Rating } from '../engine/types';
+import { follow, GUIDE } from './guide';
 
 export type AuthStep = 'welcome' | 'create' | 'verify' | 'forgot' | 'done';
 
 export type Route =
   | { name: 'today' }
-  | { name: 'upcoming' }
+  /** `more` is one past the day's limit, asked for after finishing. */
+  | { name: 'session'; more?: boolean }
+  | { name: 'plan' }
+  | { name: 'subjects' }
+  | { name: 'subject'; id: string }
   | { name: 'progress' }
-  | { name: 'skills' }
-  | { name: 'log' }
+  | { name: 'sky' }
+  /** `subject` starts Add on that subject. */
+  | { name: 'add'; subject?: string }
   | { name: 'settings' }
   // The address is carried on the route because moving between steps remounts
   // the screen, which would otherwise lose what was typed on the step before.
   | { name: 'account'; from: 'settings' | 'onboarding'; step: AuthStep; email?: string }
-  | { name: 'onboarding'; step: number };
+  | { name: 'onboarding'; step: number }
+  /** The example day. `rating` is the answer given on step 2. */
+  | { name: 'tour'; step: number; rating?: Rating };
 
 export type RouteName = Route['name'];
 
-export const TABS: RouteName[] = ['today', 'upcoming', 'progress', 'skills'];
+export const TABS: RouteName[] = ['today', 'plan', 'subjects'];
 
-/** The floating bar is hidden wherever the screen owns the whole viewport. */
+/** The tab bar is hidden wherever the screen owns the whole viewport. */
 export function showsTabs(route: Route): boolean {
   return TABS.includes(route.name);
 }
@@ -54,20 +63,32 @@ type Nav = {
   go: (route: Route) => void;
   back: () => void;
   canGoBack: boolean;
+  /** Which stop of the walk around the app is on, or null. */
+  guide: number | null;
+  /** Opens the page of a stop and shows what it is for. Null ends the walk where it is. */
+  look: (step: number | null) => void;
 };
 
 const NavContext = createContext<Nav | null>(null);
 
 export function NavProvider({ initial, children }: { initial: Route; children: React.ReactNode }) {
-  const [stack, setStack] = useState<Route[]>([initial]);
+  // Together, so the page and what is said about it always change at once.
+  const [{ stack, guide }, setState] = useState<{ stack: Route[]; guide: number | null }>({ stack: [initial], guide: null });
   const route = stack[stack.length - 1];
 
   const go = useCallback((next: Route) => {
-    setStack((prev) => pushRoute(prev, next));
+    setState((s) => ({ stack: pushRoute(s.stack, next), guide: follow(s.guide, next) }));
+  }, []);
+
+  const look = useCallback((step: number | null) => {
+    setState((s) => ({ stack: step === null ? s.stack : pushRoute(s.stack, { name: GUIDE[step].page }), guide: step }));
   }, []);
 
   const back = useCallback(() => {
-    setStack(popRoute);
+    setState((s) => {
+      const popped = popRoute(s.stack);
+      return { stack: popped, guide: follow(s.guide, popped[popped.length - 1]) };
+    });
   }, []);
 
   // Android's back gesture is a navigation control, not a quit button. It only
@@ -88,8 +109,10 @@ export function NavProvider({ initial, children }: { initial: Route; children: R
       go,
       back,
       canGoBack: stack.length > 1,
+      guide,
+      look,
     }),
-    [back, go, route, stack.length],
+    [back, go, guide, look, route, stack.length],
   );
 
   return <NavContext.Provider value={value}>{children}</NavContext.Provider>;
@@ -97,7 +120,9 @@ export function NavProvider({ initial, children }: { initial: Route; children: R
 
 function routeKey(route: Route): string {
   if (route.name === 'onboarding') return `onboarding-${route.step}`;
+  if (route.name === 'tour') return `tour-${route.step}`;
   if (route.name === 'account') return `account-${route.step}`;
+  if (route.name === 'subject') return `subject-${route.id}`;
   return route.name;
 }
 

@@ -1,4 +1,4 @@
-import { CURRENT_VERSION, normaliseDoc, parseDocument, serialiseDocument, serialiseForExport } from '../format';
+import { CURRENT_VERSION, normaliseDoc, parseDocument, readExport, serialiseDocument, serialiseForExport } from '../format';
 import { doc, skill, topic } from '../../engine/__tests__/factory';
 
 describe('reading what earlier builds wrote', () => {
@@ -49,6 +49,20 @@ describe('reading what earlier builds wrote', () => {
     expect(parseDocument(current).doc.skills[0].name).toBe('Biology');
   });
 
+  it('takes nothing but an export to replace everything with', () => {
+    const file = serialiseForExport(doc({ skills: [skill({ name: 'Biology' })] }));
+    expect(readExport(file).skills[0].name).toBe('Biology');
+    expect(readExport(serialiseForExport(doc({}))).skills).toEqual([]);
+    for (const other of ['{}', '[]', '42', 'null', '{"name":"interval","version":"1.0.0"}', '{"format":"interval","version":3}', '{ half']) {
+      expect(() => readExport(other)).toThrow();
+    }
+  });
+
+  it('keeps what belongs to this device out of an export', () => {
+    expect(parseDocument(serialiseDocument(doc({}), { 'sync:a': 'base' })).meta).toEqual({ 'sync:a': 'base' });
+    expect(serialiseForExport(doc({}))).not.toContain('meta');
+  });
+
   it('refuses only text that is not JSON', () => {
     expect(() => parseDocument('not json at all')).toThrow();
   });
@@ -89,5 +103,21 @@ describe('normalising a document', () => {
       created_at: '2026-08-27T09:00:00.000Z', updated_at: '2026-08-27T09:00:00.000Z',
     };
     expect(normaliseDoc({ skills: [s], log_entries: [orphan] }).log_entries).toHaveLength(1);
+  });
+
+  it('drops days off it cannot read, and touches no other setting', () => {
+    const good = { from: '2026-12-30', to: '2027-01-02' };
+    const read = (days_off: unknown) => normaliseDoc({ settings: { daily_capacity: 6, exam_date: '2027-05-21', days_off } }).settings;
+
+    for (const junk of [undefined, null, 'soon', { from: good.from, to: good.to }]) expect(read(junk).days_off).toEqual([]);
+    const bad = [null, 'x', {}, { from: good.from }, { from: 1, to: 2 }, { from: '', to: '' }, { from: '2027-02-31', to: '2027-03-04' }, { from: good.to, to: good.from }];
+    expect(read([...bad, good]).days_off).toEqual([good]);
+    expect(read([...bad, good])).toMatchObject({ daily_capacity: 6, exam_date: '2027-05-21', theme: 'system' });
+  });
+
+  it('keeps days off through a save', () => {
+    const before = doc({});
+    before.settings.days_off = [{ from: '2026-12-30', to: '2026-12-30' }];
+    expect(parseDocument(serialiseDocument(before)).doc.settings).toEqual(before.settings);
   });
 });

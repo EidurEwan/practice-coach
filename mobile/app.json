@@ -5,7 +5,7 @@
     "scheme": "interval",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/IntervalLogo.png",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
@@ -16,7 +16,7 @@
     "android": {
       "package": "com.interval.app",
       "adaptiveIcon": {
-        "backgroundColor": "#EDECEA",
+        "backgroundColor": "#eceffb",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -33,7 +33,11 @@
         "expo-font",
         {
           "fonts": [
-            "./assets/fonts/Unbounded-Bold.ttf"
+            "./assets/fonts/Unbounded-Bold.ttf",
+            "./assets/fonts/Poppins-Regular.ttf",
+            "./assets/fonts/Poppins-Medium.ttf",
+            "./assets/fonts/Poppins-SemiBold.ttf",
+            "./assets/fonts/Poppins-Bold.ttf"
           ]
         }
       ],
@@ -45,8 +49,8 @@
           "image": "./assets/IntervalLogo.png",
           "imageWidth": 160,
           "resizeMode": "contain",
-          "backgroundColor": "#edecea",
-          "dark": { "backgroundColor": "#141417" }
+          "backgroundColor": "#eceffb",
+          "dark": { "backgroundColor": "#0f151d" }
         }
       ]
     ],

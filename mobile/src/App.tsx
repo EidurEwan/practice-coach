@@ -3,26 +3,30 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { backIn } from './engine/dates';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pages } from './nav/Pages';
 import { NavProvider, Route, showsTabs, useNav } from './nav/router';
 import { AccountScreen } from './screens/Account';
-import { LogScreen } from './screens/Log';
+import { AddScreen } from './screens/Add';
 import { OnboardingScreen } from './screens/Onboarding';
-import { SettingsScreen } from './screens/Settings';
-import { SkillsScreen } from './screens/Skills';
-import { TodayScreen } from './screens/Today';
-import { UpcomingScreen } from './screens/Upcoming';
 import { ProgressScreen } from './screens/Progress';
+import { SessionScreen } from './screens/Session';
+import { SettingsScreen } from './screens/Settings';
+import { SkyScreen } from './screens/Sky';
+import { SubjectScreen, SubjectsScreen } from './screens/Subjects';
+import { TodayScreen } from './screens/Today';
+import { TourScreen } from './screens/Tour';
+import { PlanScreen } from './screens/Plan';
 import { StoreProvider, useStore } from './store/store';
 import { AuthProvider } from './sync/auth';
-import { RATING_LABEL } from './theme/colors';
 import { ThemeProvider, useTheme } from './theme/theme';
 import { Boundary } from './ui/Boundary';
 import { useReminders } from './notify/useReminders';
-import { reverted } from './ui/feedback';
 import { Txt } from './ui/primitives';
-import { Header, TabBar, UndoToast, Wash } from './ui/shell';
+import { PlusFlight } from './ui/plusFlight';
+import { Backdrop } from './ui/backdrop';
+import { BarGuide } from './ui/guide';
+import { SideNav, TabBar, useWide } from './ui/shell';
 
 /**
  * The splash stays up until the fonts and the stored schedule are both in
@@ -33,13 +37,20 @@ SplashScreen.preventAutoHideAsync().catch(() => undefined);
 SplashScreen.setOptions({ fade: true, duration: 220 });
 
 export default function App() {
-  const [fontsLoaded] = useFonts({ 'Unbounded-Bold': require('../assets/fonts/Unbounded-Bold.ttf') });
+  const [fontsLoaded, fontError] = useFonts({
+    'Unbounded-Bold': require('../assets/fonts/Unbounded-Bold.ttf'),
+    'Poppins-Regular': require('../assets/fonts/Poppins-Regular.ttf'),
+    'Poppins-Medium': require('../assets/fonts/Poppins-Medium.ttf'),
+    'Poppins-SemiBold': require('../assets/fonts/Poppins-SemiBold.ttf'),
+    'Poppins-Bold': require('../assets/fonts/Poppins-Bold.ttf'),
+  });
 
   return (
     <SafeAreaProvider>
       <Boundary>
         <StoreProvider>
-          <Themed ready={fontsLoaded} />
+          {/* A font that will not load costs its look, never the app. */}
+          <Themed ready={fontsLoaded || !!fontError} />
         </StoreProvider>
       </Boundary>
     </SafeAreaProvider>
@@ -73,7 +84,7 @@ function Shell({ ready }: { ready: boolean }) {
     return <View style={{ flex: 1, backgroundColor: t.c.bg }} />;
   }
 
-  const initial: Route = store.doc.settings.onboarded ? { name: 'today' } : { name: 'onboarding', step: 1 };
+  const initial: Route = store.doc.settings.onboarded ? { name: 'today' } : { name: 'tour', step: 1 };
 
   return (
     <NavProvider initial={initial}>
@@ -97,35 +108,29 @@ function Routes() {
   // What is scheduled has to follow what is due, or it starts telling lies.
   useReminders();
   const { route } = nav;
-  const chrome = route.name !== 'onboarding' && route.name !== 'account';
+  const wide = useWide();
+  const insets = useSafeAreaInsets();
+  const inSession = route.name === 'session';
+  const chrome = route.name !== 'onboarding' && route.name !== 'tour' && route.name !== 'account' && !inSession;
 
-  // The undo bar is an offer, not a modal: it steps aside on its own.
-  useEffect(() => {
-    if (!store.undoable) return;
-    const id = setTimeout(store.dismissUndo, 8000);
-    return () => clearTimeout(id);
-  }, [store.dismissUndo, store.undoable]);
-
-  useEffect(() => {
-    store.dismissUndo();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nav.key]);
+  // A subject's colour runs up behind the status bar on these two.
+  const onColour = inSession || (route.name === 'tour' && route.step === 2) || (route.name === 'subject' && !wide);
 
   return (
-    <View style={{ flex: 1, backgroundColor: t.c.bg }}>
-      <StatusBar style={t.dark ? 'light' : 'dark'} />
-      <Wash />
+    <View style={{ flex: 1, flexDirection: 'row', backgroundColor: t.c.bg }}>
+      <Backdrop />
+      <StatusBar style={t.dark || onColour || route.name === 'sky' ? 'light' : 'dark'} />
+      {chrome && wide ? <SideNav /> : null}
 
-      {chrome ? <Header onSettings={() => nav.go({ name: 'settings' })} /> : null}
-
+      <View style={{ flex: 1 }}>
       {/*
         Work that is on screen but not on disk is the one thing the app must
         never keep quiet about — it looks saved, and it is gone on the next
         launch. This says so while the copy is still recoverable.
       */}
       {store.saveError ? (
-        <View style={{ marginHorizontal: 20, marginBottom: 8, padding: 13, borderRadius: 12, backgroundColor: t.c.redT }}>
-          <Txt v="secondary" c={t.c.red} style={{ lineHeight: 19 }}>
+        <View style={{ marginHorizontal: 20, marginTop: insets.top + 12, padding: 14, borderRadius: 16, backgroundColor: t.c.redT }}>
+          <Txt v="secondary" c={t.c.red}>
             The last change could not be saved to this device, so it may not survive a restart. Export from Settings to
             keep a copy.
           </Txt>
@@ -134,38 +139,51 @@ function Routes() {
 
       {/* Losing the schedule is the one failure worth interrupting for. */}
       {store.loadError ? (
-        <View style={{ marginHorizontal: 20, marginBottom: 8, padding: 13, borderRadius: 12, backgroundColor: t.c.redT }}>
-          <Txt v="secondary" c={t.c.red} style={{ lineHeight: 19 }}>
-            Could not read what is stored on this phone, so Interval has started empty. Nothing has been overwritten —
-            sign in to restore from a backup, or reinstall to start again.
+        <View style={{ marginHorizontal: 20, marginTop: insets.top + 12, padding: 14, borderRadius: 16, backgroundColor: t.c.redT }}>
+          <Txt v="secondary" c={t.c.red}>
+            {store.loadFailed
+              ? 'Could not read what is stored on this device, so Interval has started empty. Nothing has been overwritten. Sign in to restore from a backup, or reinstall to start again.'
+              : store.loadError}
           </Txt>
         </View>
       ) : null}
 
-      <View style={{ flex: 1 }} key={nav.key}>
-        {route.name === 'today' ? <TodayScreen /> : null}
-        {route.name === 'upcoming' ? <UpcomingScreen /> : null}
-        {route.name === 'progress' ? <ProgressScreen /> : null}
-        {route.name === 'skills' ? <SkillsScreen /> : null}
-        {route.name === 'log' ? <LogScreen /> : null}
-        {route.name === 'settings' ? <SettingsScreen /> : null}
-        {route.name === 'onboarding' ? <OnboardingScreen step={route.step} /> : null}
-        {route.name === 'account' ? (
-          <AccountScreen step={route.step} from={route.from} email={route.email} />
-        ) : null}
+      <Pages route={route} pageKey={nav.key} render={page} />
+
+      {wide ? null : <TabBar shown={showsTabs(route) || nav.guide !== null} />}
+      {wide ? null : <BarGuide />}
       </View>
 
-      {store.undoable ? (
-        <UndoToast
-          text={`${store.undoable.title} — ${RATING_LABEL[store.undoable.rating].toLowerCase()}, ${backIn(store.undoable.nextInterval)}`}
-          onUndo={() => {
-            reverted();
-            store.undo();
-          }}
-        />
-      ) : null}
-
-      {showsTabs(route) ? <TabBar dueCount={store.plan.focus.length} /> : null}
+      <PlusFlight />
     </View>
   );
+}
+
+function page(route: Route) {
+  switch (route.name) {
+    case 'today':
+      return <TodayScreen />;
+    case 'session':
+      return <SessionScreen more={route.more} />;
+    case 'plan':
+      return <PlanScreen />;
+    case 'subjects':
+      return <SubjectsScreen />;
+    case 'subject':
+      return <SubjectScreen id={route.id} />;
+    case 'progress':
+      return <ProgressScreen />;
+    case 'sky':
+      return <SkyScreen />;
+    case 'add':
+      return <AddScreen subject={route.subject} />;
+    case 'settings':
+      return <SettingsScreen />;
+    case 'tour':
+      return <TourScreen step={route.step} rating={route.rating} />;
+    case 'onboarding':
+      return <OnboardingScreen step={route.step} />;
+    case 'account':
+      return <AccountScreen step={route.step} from={route.from} email={route.email} />;
+  }
 }

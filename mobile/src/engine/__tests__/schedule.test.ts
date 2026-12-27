@@ -59,6 +59,8 @@ describe('dates', () => {
 describe('genres', () => {
   test('detects the genre from the skill name', () => {
     expect(detectGenre('Maths AA HL').genre).toBe('reasoning');
+    expect(detectGenre('Linear algebra').genre).toBe('reasoning');
+    expect(detectGenre('Calculus 1').genre).toBe('reasoning');
     expect(detectGenre('Chemistry HL').genre).toBe('conceptual');
     expect(detectGenre('History HL').genre).toBe('memorization');
     expect(detectGenre('Spanish B SL').genre).toBe('language');
@@ -78,8 +80,8 @@ describe('genres', () => {
     expect(curveLabel('language')).toBe('Per-item SM-2');
     expect(isPerItem('language')).toBe(true);
     expect(isPerItem('reasoning')).toBe(false);
-    expect(methodFor('physical', 'open')).toBe('Variable and reactive from day one.');
-    expect(methodFor('physical', 'closed')).toBe('Blocked reps first, then randomised.');
+    expect(methodFor('physical', 'open')).toBe('Practise it in changing conditions from day one.');
+    expect(methodFor('physical', 'closed')).toBe('Repeat it in blocks at first, then mix it up.');
   });
 });
 
@@ -378,5 +380,15 @@ describe('recall curve', () => {
       expect(Math.min(...nums)).toBeGreaterThanOrEqual(0);
       expect(Math.max(...nums)).toBeLessThanOrEqual(260);
     }
+  });
+});
+
+describe('a topic whose skill changed genre', () => {
+  it('never comes back sooner on an OK than on a Hard', () => {
+    const t = topic({ interval_days: 20, repetition: 1 });
+    const [, hard, ok, easy] = previewRatings(t, 'language', DAY).map((p) => p.days);
+    expect(ok).toBeGreaterThan(20);
+    expect(ok).toBeGreaterThan(hard);
+    expect(easy).toBeGreaterThanOrEqual(ok);
   });
 });

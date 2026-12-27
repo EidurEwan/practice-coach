@@ -1,3 +1,4 @@
+import { ExamRun, examRun, lastOn, setFor } from './arrange';
 import { bandFor } from './bands';
 import { addDays, dayOf, daysBetween, Day, weekStart } from './dates';
 import { activeTopics, skillById } from './plan';
@@ -30,10 +31,11 @@ export function recall(daysSince: number, intervalDays: number): number {
 
 /**
  * When the topic was last practised. A rating stamps the moment; a topic that
- * has only ever been logged was studied one gap before it falls due.
+ * has only ever been logged was studied one gap before it falls due, by the
+ * date it was given and not the day it was moved to.
  */
 export function lastPractised(topic: Topic): Day {
-  return topic.last_reviewed_at ? dayOf(topic.last_reviewed_at) : addDays(topic.due_on, -topic.interval_days);
+  return topic.last_reviewed_at ? dayOf(topic.last_reviewed_at) : addDays(setFor(topic), -topic.interval_days);
 }
 
 /** Estimated recall of one topic on `on`, if nothing more is done before then. */
@@ -47,18 +49,35 @@ type SimReview = { day: Day; interval: number };
 /**
  * The reviews a topic gets from `from` to `until` if each is done on the day
  * it falls due and rated OK. Overdue work is done today. Runs the real
- * rating, so the forecast cannot drift from what the schedule would do.
+ * rating, so the forecast cannot drift from what the schedule would do. With an
+ * exam ahead there is one review more, shortly before it, when the last one
+ * would otherwise be long ago by then.
  */
-function keepUp(topic: Topic, skill: Skill, from: Day, until: Day): SimReview[] {
+function keepUp(topic: Topic, skill: Skill, from: Day, until: Day, exam: Exam | null = null): SimReview[] {
   const out: SimReview[] = [];
+  let last = exam ? lastPractised(topic) : from;
   let cur: Topic = daysBetween(topic.due_on, from) > 0 ? { ...topic, due_on: from } : topic;
-  for (let i = 0; i < 400 && cur.due_on <= until; i++) {
-    const on = cur.due_on;
+  for (let i = 0; i < 400; i++) {
+    let on = cur.due_on;
+    if (exam && on > exam.run.last && last < exam.run.first) {
+      const extra = exam.extra < from ? from : exam.extra;
+      if (extra <= exam.run.last && extra > last) on = extra;
+    }
+    if (on > until) break;
     const next = applyRating(cur, skill.genre, 'ok', on, skill.calibration);
     out.push({ day: on, interval: next.interval_days });
     cur = { ...cur, ...next };
+    last = on;
   }
   return out;
+}
+
+type Exam = { run: ExamRun; extra: Day };
+
+/** The exam a topic is kept up for, and about when its last review before it comes. */
+function examOf(doc: Doc, topic: Topic, skill: Skill, today: Day): Exam | null {
+  const run = topic.exam_weight > 0 ? examRun(doc, skill, today) : null;
+  return run && { run, extra: lastOn(doc, addDays(run.exam, -4)) };
 }
 
 /**
@@ -82,6 +101,23 @@ function keepUpInterval(topic: Topic, reviews: SimReview[], on: Day): number {
     interval = r.interval;
   }
   return interval;
+}
+
+/** One topic at some moment: the estimated recall, null when it was never practised, and the gap it holds for. */
+export type Future = { recall: number | null; days: number };
+
+/** The same topic on each of `on`, if it keeps being reviewed and if everything stops today. */
+export function futures(doc: Doc, topic: Topic, skill: Skill, today: Day, on: Day[]): { keep: Future; stop: Future }[] {
+  const until = on.reduce((a, b) => (a > b ? a : b), today);
+  // Nothing comes up from a subject that is paused or over.
+  const going = activeTopics(doc, today).some((x) => x.id === topic.id);
+  const reviews = going ? keepUp(topic, skill, today, until, examOf(doc, topic, skill, today)) : [];
+  const practised = !!topic.last_reviewed_at;
+  return on.map((day) => {
+    const stop = { recall: practised ? recallOn(topic, day) : null, days: topic.interval_days };
+    const met = practised || (reviews.length > 0 && reviews[0].day < day);
+    return { stop, keep: met ? { recall: keepUpRecall(topic, reviews, day), days: keepUpInterval(topic, reviews, day) } : stop };
+  });
 }
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
@@ -123,7 +159,7 @@ export type Outlook = {
 export function outlook(doc: Doc, today: Day, points: number[], skillId?: string | null): Outlook[] {
   const items = tracked(doc, today, skillId);
   const until = addDays(today, Math.max(0, ...points));
-  const sims = items.map(({ topic, skill }) => ({ topic, reviews: keepUp(topic, skill, today, until) }));
+  const sims = items.map(({ topic, skill }) => ({ topic, reviews: keepUp(topic, skill, today, until, examOf(doc, topic, skill, today)) }));
 
   return points.map((days) => {
     const on = addDays(today, days);
@@ -143,7 +179,7 @@ export function weeklyWorkload(doc: Doc, today: Day, weeks: number): { week: Day
   const out = Array.from({ length: weeks }, (_, i) => ({ week: addDays(first, i * 7), reviews: 0 }));
   const until = addDays(first, weeks * 7 - 1);
   for (const { topic, skill } of tracked(doc, today)) {
-    for (const r of keepUp(topic, skill, today, until)) {
+    for (const r of keepUp(topic, skill, today, until, examOf(doc, topic, skill, today))) {
       const i = Math.floor(daysBetween(first, r.day) / 7);
       if (i >= 0 && i < weeks) out[i].reviews += 1;
     }
@@ -157,8 +193,8 @@ export type Summary = {
   reviews30: number;
   /** Share of those that were OK or Easy. Null when there were none. */
   recallRate30: number | null;
-  /** Days in a row, up to today, with a rating or a log. Today counts once it has one. */
-  streak: number;
+  /** Of the last 30 days, how many had a rating or a log. A count, never a run to protect. */
+  practised30: number;
   /** Estimated recall across everything tracked, today. */
   recallNow: number | null;
 };
@@ -176,21 +212,14 @@ export function summary(doc: Doc, today: Day): Summary {
   const recent = doc.reviews.filter((r) => r.rating !== 'pushed' && dayOf(r.rated_at) >= since);
   const good = recent.filter((r) => r.rating === 'ok' || r.rating === 'easy').length;
 
-  const days = practiceDays(doc);
-  // A streak is not broken by a day that has not finished yet.
-  let cursor = days.has(today) ? today : addDays(today, -1);
-  let streak = 0;
-  while (days.has(cursor)) {
-    streak += 1;
-    cursor = addDays(cursor, -1);
-  }
+  const practised30 = [...practiceDays(doc)].filter((d) => d >= since && d <= today).length;
 
   const topics = activeTopics(doc, today);
   return {
     tracked: topics.length,
     reviews30: recent.length,
     recallRate30: recent.length ? good / recent.length : null,
-    streak,
+    practised30,
     recallNow: topics.length ? mean(topics.map((t) => recallOn(t, today))) : null,
   };
 }

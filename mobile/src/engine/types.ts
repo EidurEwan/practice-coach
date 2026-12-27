@@ -5,6 +5,16 @@ export type Rating = 'failed' | 'hard' | 'ok' | 'easy' | 'pushed';
 export type TopicState = 'new' | 'learning' | 'stable' | 'paused';
 export type ThemeChoice = 'system' | 'light' | 'dark';
 
+/** A piece of work with a deadline. It is done or not done; it has no memory curve. */
+export type Homework = {
+  id: string;
+  title: string;
+  due_on: Day;
+  done_on: Day | null;
+  /** Set by "not today": it stays out of the day until then. */
+  not_before: Day | null;
+};
+
 export type Skill = {
   id: string;
   name: string;
@@ -27,6 +37,12 @@ export type Skill = {
   calibration: number;
   /** Set while the subject is paused by hand. Nothing is scheduled meanwhile. */
   paused_at: string | null;
+  /**
+   * Kept on the skill rather than in a collection of its own: the server
+   * refuses collections it does not know, and this way homework syncs with
+   * the skill and goes when the skill goes.
+   */
+  homework: Homework[];
   archived_at: string | null;
   created_at: string;
   updated_at: string;
@@ -45,6 +61,8 @@ export type Topic = {
    * chunking. Memorization refuses to schedule a fact without one.
    */
   encoding: string | null;
+  /** How much of the exam it is, against the others: 0 not on it, 1 as usual, 2 a lot. */
+  exam_weight: number;
   state: TopicState;
   interval_days: number;
   /** Only per-item genres move this; curve genres leave it at its default. */
@@ -61,6 +79,11 @@ export type Topic = {
   /** Index into FORMAT_LADDER. Escalates one rung per plateau. */
   format_rung: number;
   due_on: Day;
+  /**
+   * Never saved. Set on the screens' copy by `arrange` when `due_on` there is not
+   * the date the ratings gave: that date, and why it moved.
+   */
+  arranged?: { from: Day; why: 'exam' | 'off' | 'back' };
   last_reviewed_at: string | null;
   archived_at: string | null;
   created_at: string;
@@ -98,12 +121,18 @@ export type Pair = {
   updated_at: string;
 };
 
+/** Days without study, the first and the last included. */
+export type DaysOff = { from: Day; to: Day };
+
 export type Settings = {
   daily_capacity: number;
   theme: ThemeChoice;
   pre_deadline_days: number;
   exam_date: Day | null;
   onboarded: boolean;
+  /** Claude's questions during a session, and the memory estimate. One option, off until asked for. */
+  claude_questions: boolean;
+  days_off: DaysOff[];
   updated_at: string;
 };
 
@@ -122,6 +151,8 @@ export const DEFAULT_SETTINGS: Settings = {
   pre_deadline_days: 21,
   exam_date: null,
   onboarded: false,
+  claude_questions: false,
+  days_off: [],
   updated_at: '1970-01-01T00:00:00.000Z',
 };
 

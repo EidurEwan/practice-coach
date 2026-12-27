@@ -1,5 +1,7 @@
 import { doc, skill, topic } from '../../engine/__tests__/factory';
+import { arrange } from '../../engine/arrange';
 import { buildPlan } from '../../engine/plan';
+import { stepsFor } from '../../engine/session';
 import { DEFAULT_REMINDERS, plannedReminders, parseTime, timeLabel } from '../reminders';
 
 const DAY = '2026-08-16';
@@ -33,7 +35,7 @@ describe('plannedReminders', () => {
     const [first] = plannedReminders(d, on, DAY, 1, at(DAY));
 
     expect(first.due).toBe(2);
-    expect(first.body).toBe('2 things to go over today.');
+    expect(first.body).toBe('2 things to do today.');
     // The number matches what the screen will show for that day.
     expect(first.due).toBe(buildPlan(d, DAY).due.length);
   });
@@ -41,7 +43,7 @@ describe('plannedReminders', () => {
   it('gets the singular right', () => {
     const s = skill();
     const d = doc({ skills: [s], topics: [topic({ skill_id: s.id, due_on: DAY })] });
-    expect(plannedReminders(d, on, DAY, 1, at(DAY))[0].body).toBe('1 thing to go over today.');
+    expect(plannedReminders(d, on, DAY, 1, at(DAY))[0].body).toBe('1 thing to do today.');
   });
 
   it('fires at the chosen time, in local time', () => {
@@ -66,6 +68,23 @@ describe('plannedReminders', () => {
     const planned = plannedReminders(d, on, DAY, 3, at(DAY));
     // Overdue does not go away by itself, so each day still has it.
     expect(planned.map((p) => p.due)).toEqual([1, 1, 1]);
+  });
+
+  it('is silent on days off, and counts what each day will really hold', () => {
+    const s = skill();
+    const topics = Array.from({ length: 6 }, () => topic({ skill_id: s.id, due_on: DAY, interval_days: 5 }));
+    const d = doc({ skills: [s], topics });
+    d.settings = { ...d.settings, days_off: [{ from: '2026-08-17', to: '2026-08-18' }] };
+    const planned = plannedReminders(d, on, DAY, 5, at(DAY));
+    expect(planned.map((p) => p.day)).toEqual([DAY, '2026-08-19', '2026-08-20']);
+    // Six are due today. Left alone, the days after are days back, with three.
+    expect(planned.map((p) => p.due)).toEqual([6, 3, 3]);
+    // The screens' copy gives the same as the saved document.
+    expect(plannedReminders(arrange(d, DAY), on, DAY, 5, at(DAY))).toEqual(planned);
+    for (const p of planned) {
+      const then = arrange(d, p.day);
+      expect(p.due).toBe(stepsFor(then, buildPlan(then, p.day)).length);
+    }
   });
 });
 

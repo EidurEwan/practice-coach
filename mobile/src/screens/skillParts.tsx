@@ -1,103 +1,286 @@
 import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { bandFor, gapLabel } from '../engine/bands';
-import { daysBetween, formatWithYear, inWords, parseDay } from '../engine/dates';
-import { curveFor, FORMAT_LADDER, Genre, GENRE_LABEL, GENRES, isPerItem, PhysicalKind } from '../engine/genres';
+import { lastPractised, recallOn } from '../engine/analytics';
+import { STRENGTHS, strengthOf } from '../engine/bands';
+import { Day, daysBetween, formatShort, formatWithYear, inWords } from '../engine/dates';
+import { curveFor, detectGenre, Genre, GENRE_PLAIN, GENRES, PhysicalKind } from '../engine/genres';
 import { needsEncoding } from '../engine/intake';
+import { targetOf } from '../engine/plan';
+import { proficiencyOf, toNext } from '../engine/proficiency';
 import { calibrationFrom, RecallAnswer } from '../engine/schedule';
 import { Skill, Topic } from '../engine/types';
 import { useStore } from '../store/store';
-import { bandColor } from '../theme/colors';
 import { useTheme } from '../theme/theme';
-import { radius } from '../theme/tokens';
+import { radius, TOUCH } from '../theme/tokens';
 import { DayPicker } from '../ui/DayPicker';
 import { Chevron } from '../ui/icons';
 import { Chip, Disclose, Field, Label, Press, PrimaryButton, Row, Segmented, TextButton, Txt } from '../ui/primitives';
+import { Level } from '../ui/level';
 import { Sheet } from '../ui/shell';
 
-/* --------------------------------------------------------- skill context */
+/* ------------------------------------------------------- shared settings */
 
-/**
- * The optional half of making a skill: its level, the date it is working
- * towards, and the forgetting-rate diagnostic. Shared by the Skills sheet and
- * onboarding so both offer the same thing.
- */
-export function SkillContext({
-  genre,
-  level,
-  onLevel,
-  target,
-  onTarget,
-  calibration,
-  onCalibration,
-}: {
-  genre: Genre;
-  level: string;
-  onLevel: (v: string) => void;
-  target: string | null;
-  onTarget: (d: string) => void;
-  calibration: number;
-  onCalibration: (f: number) => void;
-}) {
+/** A row that names a setting, shows its value, and opens to change it. */
+function Opens({ label, value, open, onToggle, children }: { label: string; value: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
   const t = useTheme();
-  const [picking, setPicking] = useState(false);
-  const [diagnosing, setDiagnosing] = useState(false);
-  const today = useStore().day;
+  return (
+    <View style={{ borderTopWidth: 1, borderTopColor: t.c.line }}>
+      <Press scale={1} onPress={onToggle} accessibilityState={{ expanded: open }} style={{ minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <Txt v="rowTitle">{label}</Txt>
+        <Txt v="secondary" c={t.c.mut} numberOfLines={1} style={{ flex: 1, textAlign: 'right' }}>
+          {value}
+        </Txt>
+        <Chevron open={open} color={t.c.mut} />
+      </Press>
+      {open ? <Disclose style={{ paddingBottom: 16 }}>{children}</Disclose> : null}
+    </View>
+  );
+}
 
+function KindPicker({ genre, kind, onGenre, onKind }: { genre: Genre; kind: PhysicalKind; onGenre: (g: Genre) => void; onKind: (k: PhysicalKind) => void }) {
   return (
     <>
-      <View style={{ marginTop: 16 }}>
-        <Label>Level and target date — optional</Label>
-        <View style={{ marginTop: 8 }}>
-          <Field value={level} onChangeText={onLevel} placeholder="HL, A-Level, Grade 6" />
+      <Row gap={8} style={{ flexWrap: 'wrap' }}>
+        {GENRES.map((g) => (
+          <Chip key={g} label={GENRE_PLAIN[g]} selected={genre === g} onPress={() => onGenre(g)} />
+        ))}
+      </Row>
+      {genre === 'physical' ? (
+        <View style={{ marginTop: 12 }}>
+          <Segmented
+            value={kind}
+            onChange={onKind}
+            options={[
+              { key: 'closed', label: 'Always the same' },
+              { key: 'open', label: 'Changes each time' },
+            ]}
+          />
         </View>
-        <Press
-          onPress={() => setPicking((p) => !p)}
-          accessibilityState={{ expanded: picking }}
-          style={{ marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}
-        >
-          <Txt style={{ flex: 1 }}>Target date</Txt>
-          <Txt c={t.c.acc}>{target ? formatWithYear(target) : 'Not set'}</Txt>
-        </Press>
-        {picking ? (
-          <Disclose>
-            <DayPicker
-              value={target}
-              min={today}
-              onChange={(d) => {
-                onTarget(d);
-                setPicking(false);
-              }}
-            />
-          </Disclose>
-        ) : null}
-      </View>
-
-      <View style={{ marginTop: 12 }}>
-        <Press
-          scale={1}
-          onPress={() => setDiagnosing((d) => !d)}
-          accessibilityState={{ expanded: diagnosing }}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}
-        >
-          <Txt style={{ flex: 1 }}>Forgetting-rate diagnostic</Txt>
-          <Txt c={calibration === 1 ? t.c.fnt : t.c.tx}>{calibration === 1 ? 'Optional' : `×${calibration.toFixed(2)}`}</Txt>
-          <Chevron open={diagnosing} size={12} color={t.c.fnt} />
-        </Press>
-        {diagnosing ? (
-          <Disclose style={{ marginTop: 6 }}>
-            <Diagnostic
-              genre={genre}
-              current={calibration}
-              onApply={(f) => {
-                onCalibration(f);
-                setDiagnosing(false);
-              }}
-            />
-          </Disclose>
-        ) : null}
-      </View>
+      ) : null}
     </>
+  );
+}
+
+function ExamDate({ value, onChange }: { value: Day | null; onChange: (d: Day | null) => void }) {
+  const t = useTheme();
+  const { day } = useStore();
+  return (
+    <>
+      <Txt v="small" c={t.c.mut} style={{ marginBottom: 8 }}>
+        Practice becomes exam-like in the weeks before, and stops after it. Nothing is deleted.
+      </Txt>
+      <DayPicker value={value} min={day} onChange={onChange} />
+      {value ? <TextButton label="No exam date" onPress={() => onChange(null)} /> : null}
+    </>
+  );
+}
+
+/* ----------------------------------------------------------- new subject */
+
+/** A name is all it takes. How it is practised follows from the name, and can be corrected. */
+export function NewSubjectSheet({ open, onClose, onAdded }: { open: boolean; onClose: () => void; onAdded?: (s: Skill) => void }) {
+  return (
+    <Sheet open={open} onClose={onClose}>
+      <NewSubject onClose={onClose} onAdded={onAdded} />
+    </Sheet>
+  );
+}
+
+function NewSubject({ onClose, onAdded }: { onClose: () => void; onAdded?: (s: Skill) => void }) {
+  const t = useTheme();
+  const store = useStore();
+  const [name, setName] = useState('');
+  const [chosen, setChosen] = useState<Genre | null>(null);
+  const [kind, setKind] = useState<PhysicalKind>('closed');
+  const [target, setTarget] = useState<Day | null>(null);
+  const [part, setPart] = useState<'kind' | 'exam' | null>(null);
+  const genre = chosen ?? detectGenre(name).genre;
+
+  const add = () => {
+    if (!name.trim()) return;
+    const s = store.createSkill({ name, genre, physical_kind: genre === 'physical' ? kind : null, target_date: target });
+    onClose();
+    onAdded?.(s);
+  };
+
+  return (
+    <View>
+      <Txt v="sheetTitle" style={{ marginBottom: 16 }}>
+        New subject
+      </Txt>
+      <Field value={name} onChangeText={setName} placeholder="Linear algebra" name="Subject" onSubmitEditing={add} />
+      {name.trim() ? (
+        <View style={{ marginTop: 14 }}>
+          <Opens label="Practised by" value={GENRE_PLAIN[genre]} open={part === 'kind'} onToggle={() => setPart(part === 'kind' ? null : 'kind')}>
+            <KindPicker genre={genre} kind={kind} onGenre={setChosen} onKind={setKind} />
+          </Opens>
+          <Opens label="Exam date" value={target ? formatWithYear(target) : 'Not set'} open={part === 'exam'} onToggle={() => setPart(part === 'exam' ? null : 'exam')}>
+            <ExamDate
+              value={target}
+              onChange={(d) => {
+                setTarget(d);
+                setPart(null);
+              }}
+            />
+          </Opens>
+          <View style={{ height: 1, backgroundColor: t.c.line }} />
+        </View>
+      ) : null}
+      <PrimaryButton label="Add subject" disabled={!name.trim()} onPress={add} style={{ marginTop: 18 }} />
+      <TextButton label="Cancel" onPress={onClose} style={{ marginTop: 4 }} />
+    </View>
+  );
+}
+
+/* ---------------------------------------------------------- edit subject */
+
+/** Everything about a subject that can change, and the ways to put it away. */
+export function EditSubjectSheet({ skill, onClose, onGone, short }: { skill: Skill | null; onClose: () => void; onGone?: () => void; short?: boolean }) {
+  return (
+    <Sheet open={!!skill} onClose={onClose}>
+      {skill ? <EditSubject key={skill.id} skill={skill} onClose={onClose} onGone={onGone} short={short} /> : null}
+    </Sheet>
+  );
+}
+
+function EditSubject({ skill, onClose, onGone, short }: { skill: Skill; onClose: () => void; onGone?: () => void; short?: boolean }) {
+  const t = useTheme();
+  const store = useStore();
+  const [name, setName] = useState(skill.name);
+  const [level, setLevel] = useState(skill.level ?? '');
+  const [target, setTarget] = useState<Day | null>(skill.target_date);
+  const [genre, setGenre] = useState<Genre>(skill.genre);
+  const [kind, setKind] = useState<PhysicalKind>(skill.physical_kind ?? 'closed');
+  const [calibration, setCalibration] = useState(skill.calibration);
+  const estimates = useStore().doc.settings.claude_questions;
+  const [part, setPart] = useState<'kind' | 'exam' | 'level' | 'gaps' | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const toggle = (p: typeof part) => () => setPart((x) => (x === p ? null : p));
+
+  if (deleting) return <DeleteSubject skill={skill} onKeep={() => setDeleting(false)} onGone={() => { onClose(); onGone?.(); }} />;
+
+  const save = () => {
+    store.updateSkill(skill.id, { name, level, target_date: target, genre, physical_kind: genre === 'physical' ? kind : null, calibration });
+    onClose();
+  };
+
+  return (
+    <View>
+      <Txt v="sheetTitle" style={{ marginBottom: 16 }}>
+        Edit subject
+      </Txt>
+      <Field value={name} onChangeText={setName} placeholder={skill.name} name="Name" />
+      <View style={{ height: 14 }} />
+      <Opens label="Practised by" value={GENRE_PLAIN[genre]} open={part === 'kind'} onToggle={toggle('kind')}>
+        <KindPicker genre={genre} kind={kind} onGenre={setGenre} onKind={setKind} />
+        {genre !== skill.genre ? (
+          <Txt v="small" c={t.c.mut} style={{ marginTop: 10 }}>
+            Days already set stay as they are. The change starts with each topic's next rating.
+          </Txt>
+        ) : null}
+      </Opens>
+      <Opens label="Exam date" value={target ? formatWithYear(target) : 'Not set'} open={part === 'exam'} onToggle={toggle('exam')}>
+        <ExamDate
+          value={target}
+          onChange={(d) => {
+            setTarget(d);
+            setPart(null);
+          }}
+        />
+      </Opens>
+      {short ? null : (
+        <>
+          <Opens label="Level" value={level.trim() || 'Not set'} open={part === 'level'} onToggle={toggle('level')}>
+            <Field value={level} onChangeText={setLevel} placeholder="First year, HL, Grade 6" name="Level" />
+          </Opens>
+          {/* Part of the memory estimate. One already set stays in reach, so it can be undone. */}
+          {estimates || calibration !== 1 ? (
+            <Opens
+              label="How fast you forget"
+              value={calibration === 1 ? 'Usual' : calibration > 1 ? 'Slower than usual' : 'Faster than usual'}
+              open={part === 'gaps'}
+              onToggle={toggle('gaps')}
+            >
+              <Diagnostic
+                genre={genre}
+                current={calibration}
+                onApply={(f) => {
+                  setCalibration(f);
+                  setPart(null);
+                }}
+              />
+            </Opens>
+          ) : null}
+        </>
+      )}
+      <View style={{ height: 1, backgroundColor: t.c.line }} />
+
+      <PrimaryButton label="Save" onPress={save} disabled={!name.trim()} style={{ marginTop: 18 }} />
+      {short ? (
+        <TextButton label="Cancel" onPress={onClose} style={{ marginTop: 4 }} />
+      ) : (
+        <Row style={{ marginTop: 6, justifyContent: 'space-between' }}>
+          <TextButton
+            label={skill.paused_at ? 'Resume' : 'Pause'}
+            onPress={() => {
+              if (skill.paused_at) store.resumeSkill(skill.id);
+              else store.pauseSkill(skill.id);
+              onClose();
+            }}
+          />
+          <TextButton
+            label="Archive"
+            onPress={() => {
+              store.archiveSkill(skill.id);
+              onClose();
+              onGone?.();
+            }}
+          />
+          <TextButton label="Delete" onPress={() => setDeleting(true)} />
+        </Row>
+      )}
+    </View>
+  );
+}
+
+/**
+ * Deleting takes the topics and their history too, so it says how much that is
+ * and offers Archive, which is nearly always what was meant.
+ */
+function DeleteSubject({ skill, onKeep, onGone }: { skill: Skill; onKeep: () => void; onGone: () => void }) {
+  const t = useTheme();
+  const store = useStore();
+  const [busy, setBusy] = useState(false);
+  const { topics, ratings } = store.skillFootprint(skill.id);
+  return (
+    <View>
+      <Txt v="sheetTitle">{`Delete ${skill.name}?`}</Txt>
+      <Txt c={t.c.mut} style={{ marginTop: 8 }}>
+        {`${topics} ${topics === 1 ? 'topic' : 'topics'} and ${ratings} ${ratings === 1 ? 'rating' : 'ratings'} go with it, and it cannot be undone. Archiving hides the subject and keeps everything.`}
+      </Txt>
+      <PrimaryButton
+        label="Archive instead"
+        style={{ marginTop: 20 }}
+        onPress={() => {
+          store.archiveSkill(skill.id);
+          onGone();
+        }}
+      />
+      <PrimaryButton
+        label={busy ? 'Deleting' : 'Delete it'}
+        tone="danger"
+        disabled={busy}
+        style={{ marginTop: 10 }}
+        onPress={() => {
+          setBusy(true);
+          store
+            .deleteSkill(skill.id)
+            .catch(() => undefined)
+            .finally(onGone);
+        }}
+      />
+      <TextButton label="Keep it" onPress={onKeep} style={{ marginTop: 4 }} />
+    </View>
   );
 }
 
@@ -113,7 +296,7 @@ type Answer = { daysAgo: number; recall: RecallAnswer };
  * factor and what it does to the curve update as the answers change, so the
  * consequence is visible before it is applied.
  */
-export function Diagnostic({
+function Diagnostic({
   genre,
   current,
   onApply,
@@ -132,16 +315,16 @@ export function Diagnostic({
   return (
     <View>
       <Txt v="secondary" c={t.c.mut} style={{ lineHeight: 19 }}>
-        Think of something from this subject you learned once and have not looked at since. Try to recall it now —
-        honestly, before checking — then say how it went. Up to three makes the answer steadier.
+        Think of something from this subject you learned once and have not looked at since. Try to recall it before
+        checking, then say how it went. Three tries give a steadier answer.
       </Txt>
 
       {answers.map((a, i) => (
         <View key={i} style={{ marginTop: 14, padding: 12, borderRadius: radius.input, backgroundColor: t.c.sunk }}>
           <Row style={{ justifyContent: 'space-between' }}>
-            <Label>{`Attempt ${i + 1}`}</Label>
+            <Label>{`Try ${i + 1}`}</Label>
             {answers.length > 1 ? (
-              <Press onPress={() => setAnswers((x) => x.filter((_, k) => k !== i))} style={{ paddingVertical: 4 }}>
+              <Press onPress={() => setAnswers((x) => x.filter((_, k) => k !== i))} style={{ minHeight: TOUCH, justifyContent: 'center' }}>
                 <Txt v="secondary" c={t.c.fnt}>
                   Remove
                 </Txt>
@@ -153,7 +336,7 @@ export function Diagnostic({
           </Txt>
           <Row gap={6} style={{ marginTop: 6, flexWrap: 'wrap' }}>
             {AGO.map((d) => (
-              <Chip key={d} label={`${d}`} selected={a.daysAgo === d} onPress={() => set(i, { daysAgo: d })} style={{ minHeight: 34, minWidth: 44 }} />
+              <Chip key={d} label={`${d}`} selected={a.daysAgo === d} onPress={() => set(i, { daysAgo: d })} style={{ paddingHorizontal: 14 }} />
             ))}
           </Row>
           <Txt v="secondary" c={t.c.fnt} style={{ marginTop: 10 }}>
@@ -163,7 +346,6 @@ export function Diagnostic({
             <Segmented
               value={a.recall}
               onChange={(recall) => set(i, { recall })}
-              height={34}
               options={[
                 { key: 'no', label: 'No' },
                 { key: 'partly', label: 'Partly' },
@@ -175,190 +357,53 @@ export function Diagnostic({
       ))}
 
       {answers.length < 3 ? (
-        <TextButton label="Add another attempt" onPress={() => setAnswers((a) => [...a, { daysAgo: 7, recall: 'partly' }])} style={{ alignSelf: 'flex-start', marginTop: 4 }} />
+        <TextButton label="Add another try" onPress={() => setAnswers((a) => [...a, { daysAgo: 7, recall: 'partly' }])} style={{ alignSelf: 'flex-start', marginTop: 4 }} />
       ) : null}
 
       <View style={{ marginTop: 12, padding: 14, borderRadius: radius.input, borderWidth: 1, borderColor: t.c.line }}>
         <Row style={{ justifyContent: 'space-between' }} align="baseline">
-          <Txt v="rowTitle">{`×${factor.toFixed(2)}`}</Txt>
-          <Txt v="secondary" c={t.c.fnt}>
-            {factor === 1 ? 'about average' : factor > 1 ? `gaps ${Math.round((factor - 1) * 100)}% longer` : `gaps ${Math.round((1 - factor) * 100)}% shorter`}
+          <Txt v="rowTitle">
+            {factor === 1 ? 'You are about average' : factor > 1 ? `Gaps get ${Math.round((factor - 1) * 100)}% longer` : `Gaps get ${Math.round((1 - factor) * 100)}% shorter`}
           </Txt>
         </Row>
         <Txt v="secondary" c={t.c.fnt} style={{ marginTop: 6 }}>
-          {`${base.join(' → ')} days`}
+          {`Usual: ${base.join(', ')} days`}
         </Txt>
         <Txt v="secondary" c={t.c.tx} style={{ marginTop: 2 }}>
-          {`${scaled.join(' → ')} days`}
+          {`Yours: ${scaled.join(', ')} days`}
         </Txt>
       </View>
 
       <PrimaryButton
-        label={factor === current ? `Already ×${current.toFixed(2)}` : `Use ×${factor.toFixed(2)}`}
+        label={factor === current ? 'No change' : 'Use these gaps'}
         disabled={factor === current}
         onPress={() => onApply(factor)}
         style={{ marginTop: 12 }}
       />
-      {current !== 1 ? <TextButton label="Back to ×1.00" onPress={() => onApply(1)} /> : null}
+      {current !== 1 ? <TextButton label="Go back to the usual gaps" onPress={() => onApply(1)} /> : null}
     </View>
   );
 }
 
-/* ------------------------------------------------------------- edit sheet */
+/* ------------------------------------------------------------- one topic */
 
-/**
- * Everything about a skill that can change after it is made. A new target
- * date starts a new season, which also lifts a pause.
- */
-export function EditSkillSheet({ skill, onClose }: { skill: Skill | null; onClose: () => void }) {
+/** One topic: where it stands, and its words. */
+export function TopicSheet({ topic, skill, onClose }: { topic: Topic | null; skill: Skill; onClose: () => void }) {
   return (
-    <Sheet open={!!skill} onClose={onClose}>
-      {skill ? <EditSkillBody key={skill.id} skill={skill} onClose={onClose} /> : null}
+    <Sheet open={!!topic} onClose={onClose}>
+      {topic ? <TopicDetail key={topic.id} topic={topic} skill={skill} onDone={onClose} /> : null}
     </Sheet>
   );
 }
 
-function EditSkillBody({ skill, onClose }: { skill: Skill; onClose: () => void }) {
-  const t = useTheme();
-  const store = useStore();
-  const [name, setName] = useState(skill.name);
-  const [level, setLevel] = useState(skill.level ?? '');
-  const [target, setTarget] = useState<string | null>(skill.target_date);
-  const [genre, setGenre] = useState<Genre>(skill.genre);
-  const [kind, setKind] = useState<PhysicalKind>(skill.physical_kind ?? 'closed');
-  const [calibration, setCalibration] = useState(skill.calibration);
-  const [picking, setPicking] = useState(false);
-  const [diagnosing, setDiagnosing] = useState(false);
+/** Why it comes back on another day than its last rating gave. */
+const MOVED = {
+  exam: 'Moved to before the exam.',
+  off: 'Moved because of a day off.',
+  back: 'Moved to a later day while you catch up.',
+};
 
-  const save = () => {
-    store.updateSkill(skill.id, {
-      name,
-      level,
-      target_date: target,
-      genre,
-      physical_kind: genre === 'physical' ? kind : null,
-      calibration,
-    });
-    onClose();
-  };
-
-  return (
-    <View>
-      <Txt v="sheetTitle">Edit skill</Txt>
-
-      <View style={{ marginTop: 16, gap: 12 }}>
-        <View>
-          <Label>Name</Label>
-          <View style={{ marginTop: 6 }}>
-            <Field value={name} onChangeText={setName} placeholder={skill.name} />
-          </View>
-        </View>
-        <View>
-          <Label>Level</Label>
-          <View style={{ marginTop: 6 }}>
-            <Field value={level} onChangeText={setLevel} placeholder="HL, A-Level, Grade 6 — optional" />
-          </View>
-        </View>
-      </View>
-
-      <View style={{ marginTop: 16 }}>
-        <Row style={{ justifyContent: 'space-between' }} align="baseline">
-          <Label>Target date</Label>
-          <Press onPress={() => setPicking((p) => !p)} style={{ paddingVertical: 4 }}>
-            <Txt c={t.c.acc}>{target ? formatWithYear(target) : 'Not set'}</Txt>
-          </Press>
-        </Row>
-        <Txt v="secondary" c={t.c.fnt} style={{ marginTop: 4, lineHeight: 18 }}>
-          The exam this skill works towards. Practice turns exam-format in the weeks before it, and stops once it has
-          passed — nothing is deleted.
-        </Txt>
-        {picking ? (
-          <Disclose style={{ marginTop: 10 }}>
-            <DayPicker
-              value={target}
-              onChange={(d) => {
-                setTarget(d);
-                setPicking(false);
-              }}
-            />
-            {target ? <TextButton label="No target date" onPress={() => { setTarget(null); setPicking(false); }} /> : null}
-          </Disclose>
-        ) : null}
-        {target && target !== skill.target_date && skill.paused_at ? (
-          <Txt v="secondary" c={t.c.acc} style={{ marginTop: 6 }}>
-            A new date starts a new season, so this also lifts the pause.
-          </Txt>
-        ) : null}
-      </View>
-
-      <View style={{ marginTop: 16 }}>
-        <Label>Genre</Label>
-        <Row gap={7} style={{ marginTop: 8, flexWrap: 'wrap' }}>
-          {GENRES.map((g) => (
-            <Chip key={g} label={GENRE_LABEL[g]} selected={genre === g} onPress={() => setGenre(g)} style={{ minHeight: 34 }} />
-          ))}
-        </Row>
-        {genre === 'physical' ? (
-          <View style={{ marginTop: 10 }}>
-            <Segmented
-              value={kind}
-              onChange={setKind}
-              options={[
-                { key: 'closed', label: 'Closed' },
-                { key: 'open', label: 'Open' },
-              ]}
-            />
-          </View>
-        ) : null}
-        {genre !== skill.genre ? (
-          <Txt v="secondary" c={t.c.mut} style={{ marginTop: 6, lineHeight: 18 }}>
-            The new curve and method apply from each topic's next rating. Dates already set stay where they are.
-          </Txt>
-        ) : null}
-      </View>
-
-      <View style={{ marginTop: 16 }}>
-        <Press
-          scale={1}
-          onPress={() => setDiagnosing((d) => !d)}
-          accessibilityState={{ expanded: diagnosing }}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 }}
-        >
-          <Label style={{ flex: 1 }}>Forgetting rate</Label>
-          <Txt c={t.c.tx} style={{ fontWeight: '600' }}>{`×${calibration.toFixed(2)}`}</Txt>
-          <Chevron open={diagnosing} size={12} color={t.c.fnt} />
-        </Press>
-        {diagnosing ? (
-          <Disclose style={{ marginTop: 6 }}>
-            <Diagnostic
-              genre={genre}
-              current={calibration}
-              onApply={(f) => {
-                setCalibration(f);
-                setDiagnosing(false);
-              }}
-            />
-          </Disclose>
-        ) : (
-          <Txt v="secondary" c={t.c.fnt} style={{ lineHeight: 18 }}>
-            {calibration === 1 ? 'Not measured — the standard curve. Open to take the two-minute diagnostic.' : 'Set by the diagnostic. Open to take it again.'}
-          </Txt>
-        )}
-      </View>
-
-      <PrimaryButton label="Save" onPress={save} disabled={!name.trim()} style={{ marginTop: 20 }} />
-      <TextButton label="Cancel" onPress={onClose} style={{ marginTop: 6 }} />
-    </View>
-  );
-}
-
-/* ----------------------------------------------------------- topic detail */
-
-/**
- * One topic, opened: where it stands in the schedule, and its words —
- * title, the sub-skill that keeps failing, a cue and answer, the encoding.
- */
-export function TopicDetail({ topic, skill, onDone }: { topic: Topic; skill: Skill; onDone: () => void }) {
+function TopicDetail({ topic, skill, onDone }: { topic: Topic; skill: Skill; onDone: () => void }) {
   const t = useTheme();
   const store = useStore();
   const { day, doc } = store;
@@ -367,128 +412,98 @@ export function TopicDetail({ topic, skill, onDone }: { topic: Topic; skill: Ski
   const [cue, setCue] = useState(topic.cue ?? '');
   const [answer, setAnswer] = useState(topic.answer ?? '');
   const [encoding, setEncoding] = useState(topic.encoding ?? '');
+  const [weight, setWeight] = useState(topic.exam_weight);
+  const exam = doc.settings.claude_questions ? targetOf(doc, skill) : null;
 
   const reviews = useMemo(() => doc.reviews.filter((r) => r.topic_id === topic.id && r.rating !== 'pushed').length, [doc.reviews, topic.id]);
-  const band = bandFor(topic.interval_days);
-  const late = daysBetween(topic.due_on, day);
+  const known = proficiencyOf(topic, doc.reviews);
+  const next = toNext(topic, skill);
+  const left = daysBetween(day, topic.due_on);
   const dirty =
     title !== topic.title ||
     sub !== (topic.sub_skill ?? '') ||
     cue !== (topic.cue ?? '') ||
     answer !== (topic.answer ?? '') ||
-    encoding !== (topic.encoding ?? '');
+    encoding !== (topic.encoding ?? '') ||
+    weight !== topic.exam_weight;
 
-  const stats: [string, string][] = [
-    ['Next', late > 0 ? `${late}d overdue` : late === 0 ? 'Today' : `${formatWithYear(topic.due_on, parseDay(day))} · ${inWords(-late)}`],
-    ['Gap', gapLabel(topic.interval_days)],
-    ['Status', topic.state === 'new' ? 'New' : band.label],
-    ['Reviews', String(reviews)],
-    ['Format', FORMAT_LADDER[topic.format_rung]?.name ?? '—'],
-    isPerItem(skill.genre) ? ['Ease', topic.ease.toFixed(2)] : ['Rung', String(topic.repetition + 1)],
-  ];
-  if (topic.penalty < 1) stats.push(['Penalty', `×${topic.penalty.toFixed(2)}`]);
+  const when = left <= 0 ? 'Waiting for you today' : left === 1 ? 'Comes back tomorrow' : `Comes back ${formatShort(topic.due_on)}, ${inWords(left)}`;
+  const count = reviews === 0 ? 'Not practised yet' : `Practised ${reviews === 1 ? 'once' : `${reviews} times`}`;
 
   return (
-    <Disclose style={{ paddingTop: 10 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 10 }}>
-        {stats.map(([k, v]) => (
-          <View key={k} style={{ width: '33.3%' }}>
-            <Txt v="badge" c={t.c.fnt} style={{ fontWeight: '400' }}>
-              {k}
-            </Txt>
-            <Txt v="secondary" c={k === 'Status' ? bandColor(band, t.c) : t.c.tx} style={{ fontWeight: '600', marginTop: 1 }}>
-              {v}
-            </Txt>
-          </View>
-        ))}
+    <View>
+      <Txt v="sheetTitle">{topic.title}</Txt>
+      <Txt v="rowTitle" style={{ marginTop: 6 }}>
+        {when}
+      </Txt>
+      {topic.arranged && left > 0 ? (
+        <Txt v="small" c={t.c.mut}>
+          {MOVED[topic.arranged.why]}
+        </Txt>
+      ) : null}
+      <Txt v="secondary" c={t.c.mut} style={{ marginTop: 2 }}>
+        {`${count}. ${STRENGTHS[strengthOf(topic.interval_days)]} so far.`}
+        {topic.penalty < 1 ? ' It has been hard several times, so it comes back sooner.' : ''}
+      </Txt>
+      <View style={{ marginTop: 22, marginBottom: 28, gap: 6 }}>
+        <Row align="baseline" style={{ justifyContent: 'space-between' }}>
+          <Txt v="rowTitle">Proficiency</Txt>
+          <Txt v="figure">{`${known.percent}%`}</Txt>
+        </Row>
+        <Level percent={known.percent} color={t.hue(skill.hue_index)} />
+        <Txt v="small" c={t.c.mut}>
+          {known.slipping ? 'It has been slipping. ' : ''}
+          {next ? `${next.oks} OK ${next.oks === 1 ? 'rating' : 'ratings in a row'} from “${next.name}”.` : 'As strong as it gets. Each review keeps it there.'}
+          {doc.settings.claude_questions && known.practised && lastPractised(topic) < day ? ` The chance that you remember it today is about ${Math.round(recallOn(topic, day) * 100)}%.` : ''}
+        </Txt>
       </View>
-
-      {needsEncoding(skill.genre, encoding) ? (
-        <View style={{ marginTop: 12, padding: 10, borderRadius: radius.input, backgroundColor: t.c.ambT }}>
-          <Txt v="secondary" c={t.c.amb} style={{ lineHeight: 18 }}>
-            No encoding yet. A memorised fact sticks far better hung on something — a mnemonic, an image, a pattern.
-          </Txt>
+      {exam && exam >= day ? (
+        <View style={{ marginBottom: 32, gap: 8 }}>
+          <Txt v="rowTitle">In the exam</Txt>
+          <Segmented
+            value={String(weight)}
+            onChange={(w) => setWeight(Number(w))}
+            options={[
+              { key: '0', label: 'Not on it' },
+              { key: '1', label: 'As usual' },
+              { key: '2', label: 'A lot' },
+            ]}
+          />
         </View>
       ) : null}
-
-      <View style={{ marginTop: 12, gap: 10 }}>
-        <Field value={title} onChangeText={setTitle} placeholder="Title" />
-        <Field value={sub} onChangeText={setSub} placeholder="Sub-skill that keeps failing — optional" />
-        <Field value={cue} onChangeText={setCue} placeholder="Cue — the prompt, for a card" />
-        <Field value={answer} onChangeText={setAnswer} placeholder="Answer" />
+      <Txt v="section" accessibilityRole="header" style={{ marginBottom: 12 }}>
+        Your notes
+      </Txt>
+      <View style={{ gap: 14 }}>
+        <Field label="Topic" value={title} onChangeText={setTitle} placeholder="Name" />
+        <Field label="Question" value={cue} onChangeText={setCue} placeholder="What you should be asked" />
+        <Field label="Answer" value={answer} onChangeText={setAnswer} placeholder="Hidden until you ask for it" />
+        <Field label="The hard part" value={sub} onChangeText={setSub} placeholder="The step that trips you up" />
         <Field
+          label="Your hook"
           value={encoding}
           onChangeText={setEncoding}
-          placeholder={skill.genre === 'memorization' ? 'Encoding — required for a fact' : 'Encoding — a mnemonic or image, optional'}
+          placeholder="A picture, a rhyme, a story"
+          hint={needsEncoding(skill.genre, encoding) ? 'Helps a fact stick' : undefined}
         />
       </View>
-
-      <Row gap={8} style={{ marginTop: 12 }}>
-        <PrimaryButton
-          label="Save"
-          disabled={!dirty || !title.trim()}
-          style={{ flex: 1 }}
-          onPress={() => {
-            store.updateTopic(topic.id, { title, sub_skill: sub, cue, answer, encoding });
-            onDone();
-          }}
-        />
-        <Press
-          onPress={() => {
-            store.archiveTopic(topic.id);
-            onDone();
-          }}
-          style={{ minHeight: 48, paddingHorizontal: 16, borderRadius: radius.button, justifyContent: 'center', backgroundColor: t.c.redT }}
-        >
-          <Txt c={t.c.red} style={{ fontWeight: '600' }}>
-            Archive
-          </Txt>
-        </Press>
-      </Row>
-    </Disclose>
-  );
-}
-
-/** A skill's archived topics, each with a way back. */
-export function ArchivedTopics({ skill }: { skill: Skill }) {
-  const t = useTheme();
-  const store = useStore();
-  const [open, setOpen] = useState(false);
-  const archived = store.doc.topics.filter((x) => x.skill_id === skill.id && x.archived_at);
-  if (!archived.length) return null;
-  return (
-    <View style={{ borderTopWidth: 1, borderTopColor: t.c.line }}>
-      <Press scale={1} onPress={() => setOpen((o) => !o)} accessibilityState={{ expanded: open }} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 12 }}>
-        <Txt v="secondary" c={t.c.acc} style={{ fontWeight: '500' }}>
-          {`${open ? 'Hide' : 'Show'} ${archived.length} archived ${archived.length === 1 ? 'topic' : 'topics'}`}
-        </Txt>
-        <Chevron open={open} size={12} color={t.c.acc} />
-      </Press>
-      {open
-        ? archived.map((x) => (
-            <Row key={x.id} gap={10} style={{ paddingVertical: 8 }}>
-              <Txt style={{ flex: 1, fontSize: 14 }} c={t.c.mut} numberOfLines={1}>
-                {x.title}
-              </Txt>
-              <Press onPress={() => store.restoreTopic(x.id)} style={{ paddingVertical: 4 }}>
-                <Txt v="secondary" c={t.c.acc} style={{ fontWeight: '600' }}>
-                  Restore
-                </Txt>
-              </Press>
-            </Row>
-          ))
-        : null}
+      <PrimaryButton
+        label="Save"
+        disabled={!dirty || !title.trim()}
+        style={{ marginTop: 20 }}
+        onPress={() => {
+          store.updateTopic(topic.id, { title, sub_skill: sub, cue, answer, encoding, exam_weight: weight });
+          onDone();
+        }}
+      />
+      <TextButton
+        label="Archive this topic"
+        onPress={() => {
+          store.archiveTopic(topic.id);
+          onDone();
+        }}
+        style={{ marginTop: 4 }}
+      />
     </View>
   );
 }
-
-/** "HL · until Fri 21 May 2027", "Paused", "Season over" — the skill's state in a line. */
-export function skillStatus(skill: Skill, day: string): { text: string; badge: string | null } {
-  const parts: string[] = [];
-  if (skill.level) parts.push(skill.level);
-  if (skill.target_date) parts.push(skill.target_date < day ? `ended ${formatWithYear(skill.target_date)}` : `until ${formatWithYear(skill.target_date)}`);
-  if (skill.calibration !== 1) parts.push(`×${skill.calibration.toFixed(2)} gaps`);
-  const badge = skill.paused_at ? 'Paused' : skill.target_date && skill.target_date < day ? 'Season over' : null;
-  return { text: parts.join(' · '), badge };
-}
-

@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { reachesBand } from '../engine/analytics';
 import { bandFor, pipsFor } from '../engine/bands';
 import { addDays, daysBetween, formatAgendaDate, formatShort, formatWithYear, inWords, monthLabel, parseDay } from '../engine/dates';
-import { AgendaGroup, buildAgenda, dailyLoad, Horizon, HORIZONS, Occurrence, ordinal } from '../engine/plan';
+import { AgendaGroup, buildAgenda, schedulingSkills, dailyLoad, Horizon, HORIZONS, Occurrence, ordinal } from '../engine/plan';
 import { projectedChain, projectedDates } from '../engine/schedule';
 import { Skill } from '../engine/types';
 import { useStore } from '../store/store';
@@ -11,7 +11,7 @@ import { bandColor } from '../theme/colors';
 import { useTheme } from '../theme/theme';
 import { radius } from '../theme/tokens';
 import { Chevron } from '../ui/icons';
-import { Badge, Card, Disclose, Dot, Pips, Press, Row, Segmented, Txt } from '../ui/primitives';
+import { Badge, Card, Disclose, Dot, Pips, Press, Row, Segmented, Toggle, Txt } from '../ui/primitives';
 import { Screen } from '../ui/shell';
 import { Legend, LoadStrip } from '../ui/viz';
 import { vizFor } from '../theme/viz';
@@ -30,7 +30,8 @@ export function UpcomingScreen() {
   const [projected, setProjected] = useState(true);
   const [picked, setPicked] = useState<number | null>(null);
 
-  const skills = doc.skills.filter((s) => !s.archived_at);
+  // A paused skill or a finished season has nothing coming, so it is not a filter.
+  const skills = schedulingSkills(doc, day);
   const load = useMemo(() => dailyLoad(doc, day, 14, filter, projectedDates), [day, doc, filter]);
   const agenda = useMemo(
     () => buildAgenda(doc, day, horizon, filter, projectedDates, projected),
@@ -45,6 +46,8 @@ export function UpcomingScreen() {
           What is coming, and how much of each day it takes
         </Txt>
       </View>
+
+      <HomeworkCard />
 
       <LoadCard days={load} capacity={doc.settings.daily_capacity} picked={picked} onPick={setPicked} />
 
@@ -70,7 +73,7 @@ export function UpcomingScreen() {
         </View>
       ) : null}
 
-      <Row gap={7} style={{ marginTop: 14, flexWrap: 'wrap' }}>
+      <Row gap={7} style={{ marginTop: 14, flexWrap: 'wrap', display: skills.length > 1 ? 'flex' : 'none' }}>
         <FilterChip label="All skills" selected={filter === null} onPress={() => setFilter(null)} />
         {skills.map((s) => (
           <FilterChip
@@ -81,14 +84,15 @@ export function UpcomingScreen() {
             onPress={() => setFilter(filter === s.id ? null : s.id)}
           />
         ))}
-        {mode === 'date' ? (
-          <FilterChip
-            label={projected ? 'Projected shown' : 'Projected hidden'}
-            selected={projected}
-            onPress={() => setProjected((p) => !p)}
-          />
-        ) : null}
       </Row>
+      {mode === 'date' ? (
+        <Row gap={12} style={{ marginTop: 14 }}>
+          <Txt v="secondary" c={t.c.mut} style={{ flex: 1 }}>
+            Show projected reviews too
+          </Txt>
+          <Toggle value={projected} onChange={setProjected} />
+        </Row>
+      ) : null}
 
       {mode === 'date' ? (
         <ByDate groups={agenda} horizon={horizon} day={day} capacity={doc.settings.daily_capacity} />
@@ -96,6 +100,39 @@ export function UpcomingScreen() {
         <ByTopic filter={filter} />
       )}
     </Screen>
+  );
+}
+
+/* --------------------------------------------------------------- homework */
+
+/** Every open deadline, nearest first. Reviews can slide; these cannot. */
+function HomeworkCard() {
+  const t = useTheme();
+  const { doc, day } = useStore();
+  const open = schedulingSkills(doc)
+    .flatMap((skill) => skill.homework.filter((h) => !h.done_on).map((homework) => ({ skill, homework })))
+    .sort((a, b) => (a.homework.due_on < b.homework.due_on ? -1 : 1));
+  if (!open.length) return null;
+  return (
+    <Card style={{ marginTop: 16 }}>
+      <Txt v="cardTitle">Homework</Txt>
+      <View style={{ marginTop: 6 }}>
+        {open.map(({ skill, homework: h }, k) => {
+          const left = daysBetween(day, h.due_on);
+          return (
+            <Row key={h.id} gap={10} style={{ paddingVertical: 10, borderTopWidth: k === 0 ? 0 : 1, borderTopColor: t.c.line }}>
+              <Dot color={t.hue(skill.hue_index)} size={7} />
+              <Txt style={{ flex: 1, fontSize: 14 }} numberOfLines={1}>
+                {h.title}
+              </Txt>
+              <Txt v="secondary" c={left < 0 ? t.c.red : left <= 1 ? t.c.amb : t.c.fnt}>
+                {left < 0 ? `was due ${formatShort(h.due_on)}` : left <= 1 ? `due ${inWords(left)}` : formatShort(h.due_on)}
+              </Txt>
+            </Row>
+          );
+        })}
+      </View>
+    </Card>
   );
 }
 
@@ -171,8 +208,9 @@ function FilterChip({
       onPress={onPress}
       accessibilityState={{ selected }}
       style={{
-        minHeight: 32,
-        paddingHorizontal: 11,
+        minHeight: 36,
+        maxWidth: '100%',
+        paddingHorizontal: 12,
         borderRadius: 8,
         flexDirection: 'row',
         alignItems: 'center',
@@ -183,7 +221,7 @@ function FilterChip({
       }}
     >
       {hue ? <Dot color={hue} size={6} /> : null}
-      <Txt v="label" c={selected ? t.c.acc : t.c.mut} style={{ textTransform: 'none', letterSpacing: 0, fontWeight: '500' }}>
+      <Txt v="label" c={selected ? t.c.acc : t.c.mut} numberOfLines={1} style={{ flexShrink: 1, fontWeight: '500' }}>
         {label}
       </Txt>
     </Press>
@@ -446,10 +484,10 @@ function PeriodCard({ group, title, top }: { group: AgendaGroup; title: string; 
 function ByTopic({ filter }: { filter: string | null }) {
   const t = useTheme();
   const { doc, day } = useStore();
-  const skills = doc.skills.filter((s) => !s.archived_at).filter((s) => !filter || s.id === filter);
+  const skills = schedulingSkills(doc, day).filter((s) => !filter || s.id === filter);
   const [open, setOpen] = useState<string | null>(skills[0]?.id ?? null);
 
-  if (!skills.length) return <Empty title="No skills yet" body="Add one in Skills, then log what you study." />;
+  if (!skills.length) return <Empty title="Nothing is being scheduled" body="Add a skill, or resume one in Skills, and its topics appear here." />;
 
   return (
     <View style={{ marginTop: 20, gap: 12 }}>
@@ -460,7 +498,7 @@ function ByTopic({ filter }: { filter: string | null }) {
         const isOpen = open === skill.id;
         const dueSoon = topics.filter((x) => daysBetween(day, x.due_on) <= 7).length;
         return (
-          <View key={skill.id} style={[{ backgroundColor: t.c.surf, borderRadius: radius.card, overflow: 'hidden' }, t.shadow]}>
+          <View key={skill.id} style={{ backgroundColor: t.c.surf, borderRadius: radius.card, overflow: 'hidden' }}>
             <Press
               scale={1}
               onPress={() => setOpen((p) => (p === skill.id ? null : skill.id))}

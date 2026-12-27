@@ -4,7 +4,6 @@ import {
   acknowledge,
   applyIncoming,
   freshMeta,
-  LocalPatch,
   outgoing,
   parseMeta,
   SyncMeta,
@@ -25,7 +24,7 @@ export interface LocalReplica {
    * Runs `change` against the document as it is at that moment and saves the
    * result. Resolves once it is written down; rejects if the write failed.
    */
-  apply(change: (live: Doc) => { doc: Doc; patch: LocalPatch } | null): Promise<void>;
+  apply(change: (live: Doc) => Doc | null): Promise<void>;
   /**
    * Changes whenever the device's data is wiped. A sync that started before
    * then holds a base describing rows that are no longer here; carrying on
@@ -93,7 +92,7 @@ export async function syncOnce(deps: SyncDeps): Promise<SyncReport> {
       unchanged();
       const applied = applyIncoming(live, meta.base, rows);
       meta = { ...meta, base: applied.base };
-      return applied.changed ? { doc: applied.doc, patch: applied.patch } : null;
+      return applied.changed ? applied.doc : null;
     });
 
   /**

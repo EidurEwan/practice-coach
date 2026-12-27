@@ -183,8 +183,10 @@ export function applyRating(topic: Topic, genre: Genre, rating: Rating, on: Day,
   // short, penalised interval can otherwise land on the same day count — or
   // fewer — and an OK that changes nothing reads as the app not listening.
   // A deck's first two reviews are the exception — they are fixed steps —
-  // unless a penalty has squeezed them onto the same day.
-  const fixedStep = isPerItem(genre) && repetition <= 2 && penalty === 1;
+  // unless a penalty has squeezed them onto the same day, or the topic arrives
+  // with a longer gap already earned under another genre. Without that last
+  // part an OK could bring it back sooner than a Hard.
+  const fixedStep = isPerItem(genre) && repetition <= 2 && penalty === 1 && topic.interval_days <= Math.max(1, Math.round(3 * calibration));
   if ((rating === 'ok' || rating === 'easy') && !fixedStep && interval_days <= topic.interval_days) {
     interval_days = topic.interval_days + 1;
   }
@@ -302,3 +304,13 @@ export function physicalKindOf(skill: Skill): PhysicalKind | null {
 }
 
 export const CURVES = { COMPRESSED, EXPANDING };
+
+/**
+ * The study date to give the nth topic listed in setup. "Covered so far" is
+ * older than today, so the first few come back at once and the rest follow
+ * over the next days. Without this the first day would be empty.
+ */
+export function coveredEarlier(n: number, genre: Genre, calibration: number, capacity: number, today: Day): Day {
+  const wait = Math.floor(n / Math.max(1, Math.floor(capacity / 2)));
+  return addDays(today, Math.min(0, wait - firstInterval(genre, false, calibration)));
+}

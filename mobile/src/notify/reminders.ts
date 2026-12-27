@@ -1,6 +1,8 @@
+import { arrange } from '../engine/arrange';
 import { Doc } from '../engine/types';
 import { Day, addDays, parseDay } from '../engine/dates';
 import { buildPlan } from '../engine/plan';
+import { stepsFor } from '../engine/session';
 
 /**
  * Reminders are a device setting, not an account one.
@@ -46,14 +48,15 @@ export function timeLabel(time: string): string {
  *
  * Deliberately pure, so the decisions worth getting right — how many things a
  * day really has, and whether to say anything at all — can be tested without a
- * notification service anywhere near them.
+ * notification service anywhere near them. The document may be the saved one or
+ * the screens' copy: each day is arranged afresh, as it will be when it comes.
  *
  * Two rules it exists to enforce:
  *
  *  - **Never nag about nothing.** A day with nothing due is skipped outright.
  *    An app that buzzes to tell you it has no work for you is one you turn off.
  *  - **Never claim a number it cannot keep.** The count comes from the same
- *    `buildPlan` the screen uses, and the whole set is rebuilt whenever the
+ *    queue the Start button runs — capped at the daily capacity — and the whole set is rebuilt whenever the
  *    schedule changes, so what the notification says is what you will find.
  */
 export function plannedReminders(
@@ -76,7 +79,8 @@ export function plannedReminders(
     // A time that has already gone is not a reminder.
     if (at.getTime() <= now.getTime()) continue;
 
-    const due = buildPlan(doc, day).due.length;
+    const then = arrange(doc, day);
+    const due = stepsFor(then, buildPlan(then, day)).length;
     if (due === 0) continue;
 
     out.push({
@@ -84,7 +88,7 @@ export function plannedReminders(
       day,
       due,
       title: 'Interval',
-      body: due === 1 ? '1 thing to go over today.' : `${due} things to go over today.`,
+      body: due === 1 ? '1 thing to do today.' : `${due} things to do today.`,
     });
   }
 

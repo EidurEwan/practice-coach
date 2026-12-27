@@ -1,6 +1,6 @@
-import { DEFAULT_SETTINGS, Doc, Settings } from '../engine/types';
-import { withDefaults } from '../store/format';
-import { CollectionName, COLLECTIONS, Collections } from '../store/persistence';
+import { Doc, Settings } from '../engine/types';
+import { readSettings, withDefaults } from '../store/format';
+import { CollectionName, COLLECTIONS } from '../store/change';
 
 /**
  * The sync rules, with no network and no storage in them.
@@ -46,13 +46,6 @@ export type SyncMeta = {
   /** Everything in the feed up to here has been applied on this device. */
   cursor: number;
   base: Base;
-};
-
-/** What a merge changed on the device, for the store to write down. */
-export type LocalPatch = {
-  upserts: Partial<Collections>;
-  removes: Partial<Record<CollectionName, string[]>>;
-  settings: Settings | null;
 };
 
 export const emptyBase = (): Base => ({
@@ -182,7 +175,8 @@ export function sameRow(a: unknown, b: unknown): boolean {
   return ka.length === kb.length && ka.every((k) => sameRow(a[k], b[k]));
 }
 
-export type Applied = { doc: Doc; base: Base; patch: LocalPatch; changed: number };
+/** The store works out what to save from `doc`, in which a row that did not change is the same object. */
+export type Applied = { doc: Doc; base: Base; changed: number };
 
 /**
  * Merges rows from the server into the device's document.
@@ -216,8 +210,6 @@ export function applyIncoming(live: Doc, base: Base, rows: WireRow[]): Applied {
     return t;
   };
 
-  const upserts = new Map<CollectionName, Map<string, Stamped>>();
-  const removes = new Map<CollectionName, Set<string>>();
   let settings: Settings | null = null;
   let changed = 0;
 
@@ -230,7 +222,7 @@ export function applyIncoming(live: Doc, base: Base, rows: WireRow[]): Applied {
       const current = settings ?? live.settings;
       nextBase.settings[SETTINGS_ID] = remoteAt;
       if (known !== undefined && stampOf(current.updated_at) > remoteAt) continue;
-      const theirs = { ...DEFAULT_SETTINGS, ...(row.data as Partial<Settings>) } as Settings;
+      const theirs = readSettings(row.data);
       if (!sameRow(theirs, current)) {
         settings = theirs;
         changed++;
@@ -247,9 +239,6 @@ export function applyIncoming(live: Doc, base: Base, rows: WireRow[]): Applied {
       delete nextBase[c][row.id];
       if (mine) {
         rows_.delete(row.id);
-        upserts.get(c)?.delete(row.id);
-        if (!removes.has(c)) removes.set(c, new Set());
-        removes.get(c)!.add(row.id);
         changed++;
       }
       continue;
@@ -269,9 +258,6 @@ export function applyIncoming(live: Doc, base: Base, rows: WireRow[]): Applied {
     const theirs = withDefaults(c, row.data) as unknown as Stamped;
     if (mine && sameRow(mine, theirs)) continue;
     rows_.set(row.id, theirs);
-    removes.get(c)?.delete(row.id);
-    if (!upserts.has(c)) upserts.set(c, new Map());
-    upserts.get(c)!.set(row.id, theirs);
     changed++;
   }
 
@@ -279,11 +265,7 @@ export function applyIncoming(live: Doc, base: Base, rows: WireRow[]): Applied {
   for (const [c, rows_] of tables) (doc as Record<string, unknown>)[c] = [...rows_.values()];
   if (settings) doc.settings = settings;
 
-  const patch: LocalPatch = { upserts: {}, removes: {}, settings };
-  for (const [c, m] of upserts) if (m.size) (patch.upserts as Record<string, unknown>)[c] = [...m.values()];
-  for (const [c, s] of removes) if (s.size) patch.removes[c] = [...s];
-
-  return { doc, base: nextBase, patch, changed };
+  return { doc, base: nextBase, changed };
 }
 
 /**
@@ -301,7 +283,7 @@ export function applyIncoming(live: Doc, base: Base, rows: WireRow[]): Applied {
  * Run it only once the whole feed has been read: a page can hold a topic
  * whose skill is on the next one.
  */
-export function sweepOrphans(live: Doc): { doc: Doc; patch: LocalPatch } | null {
+export function sweepOrphans(live: Doc): Doc | null {
   const skills = new Set(live.skills.map((s) => s.id));
   const topics = live.topics.filter((t) => skills.has(t.skill_id));
   const topicIds = new Set(topics.map((t) => t.id));
@@ -309,20 +291,6 @@ export function sweepOrphans(live: Doc): { doc: Doc; patch: LocalPatch } | null 
   const pairs = live.pairs.filter((p) => topicIds.has(p.topic_a) && topicIds.has(p.topic_b));
   const log_entries = live.log_entries.filter((e) => skills.has(e.skill_id));
 
-  const removes: LocalPatch['removes'] = {};
-  const gone = <T extends { id: string }>(name: CollectionName, before: T[], after: T[]) => {
-    if (before.length === after.length) return;
-    const kept = new Set(after.map((r) => r.id));
-    removes[name] = before.filter((r) => !kept.has(r.id)).map((r) => r.id);
-  };
-  gone('topics', live.topics, topics);
-  gone('reviews', live.reviews, reviews);
-  gone('pairs', live.pairs, pairs);
-  gone('log_entries', live.log_entries, log_entries);
-
-  if (!Object.keys(removes).length) return null;
-  return {
-    doc: { ...live, topics, reviews, pairs, log_entries },
-    patch: { upserts: {}, removes, settings: null },
-  };
+  const same = topics.length === live.topics.length && reviews.length === live.reviews.length && pairs.length === live.pairs.length && log_entries.length === live.log_entries.length;
+  return same ? null : { ...live, topics, reviews, pairs, log_entries };
 }

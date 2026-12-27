@@ -205,8 +205,9 @@ describe('the day as text', () => {
 describe('older saved data', () => {
   test('fills the new fields without touching anything else', () => {
     const old = { id: 's', name: 'Maths', genre: 'reasoning', hue_index: 2 };
-    expect(withDefaults('skills', old)).toEqual({ ...old, level: null, target_date: null, paused_at: null, calibration: 1 });
-    expect(withDefaults('topics', { id: 't', title: 'x' })).toMatchObject({ cue: null, answer: null, encoding: null, title: 'x' });
+    expect(withDefaults('skills', old)).toEqual({ ...old, level: null, target_date: null, paused_at: null, homework: [], calibration: 1 });
+    expect(withDefaults('topics', { id: 't', title: 'x' })).toMatchObject({ cue: null, answer: null, encoding: null, exam_weight: 1, title: 'x' });
+    expect(withDefaults('topics', { id: 't', exam_weight: 0 })).toMatchObject({ exam_weight: 0 });
   });
 
   test('keeps a calibration that was set, and repairs one that is not a number', () => {

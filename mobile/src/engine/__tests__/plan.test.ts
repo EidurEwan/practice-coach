@@ -45,7 +45,7 @@ describe('the day is ranked before it is cut', () => {
     };
     const plan = buildPlan(d, DAY);
     expect(plan.due[0].flags).toContain('deadline');
-    expect(plan.due[0].method).toBe('Timed, exam conditions — one sitting.');
+    expect(plan.due[0].method).toBe('Timed, in one sitting, as in the exam.');
   });
 
   test('an escalated format shows as a plateau and replaces the method line', () => {
@@ -179,8 +179,8 @@ describe('interleaving', () => {
     const b = topic({ id: 'b', skill_id: maths.id, title: 'Related rates', due_on: DAY });
     const plan = buildPlan({ ...base, topics: [a, b] }, DAY);
     expect(plan.due[0].partner?.id).toBe('b');
-    expect(plan.due[0].method).toContain('Interleaved with Related rates');
-    expect(plan.due[0].reasons.join(' ')).toContain('never scheduled alone');
+    expect(plan.due[0].method).toContain('Related rates mixed in');
+    expect(plan.due[0].reasons.join(' ')).toContain('Related rates is mixed in');
   });
 
   test('with only one topic in the skill, the partner comes from another skill', () => {
@@ -189,7 +189,7 @@ describe('interleaving', () => {
     const other = topic({ id: 'other', skill_id: chem.id, title: 'Le Chatelier', due_on: addDays(DAY, 30) });
     const plan = buildPlan({ ...base, topics: [a, other] }, DAY);
     expect(plan.due[0].partner?.id).toBe('other');
-    expect(plan.due[0].reasons.join(' ')).toContain('another skill');
+    expect(plan.due[0].reasons.join(' ')).toContain('another subject');
   });
 
   test('other genres are not interleaved', () => {
@@ -213,12 +213,12 @@ describe('why this?', () => {
     });
     const d = { ...base, topics: [t], settings: { ...base.settings, exam_date: addDays(DAY, 5) } };
     const reasons = buildPlan(d, DAY).due[0].reasons.join('\n');
-    expect(reasons).toContain('Due 2 days ago');
-    expect(reasons).toContain('×0.7 penalty');
+    expect(reasons).toContain('due 2 days ago');
+    expect(reasons).toContain('hard three times running');
     expect(reasons).toContain('pressure changes');
-    expect(reasons).toContain('plateau');
-    expect(reasons).toContain('before the exam');
-    expect(reasons).toContain('Compressed curve');
+    expect(reasons).toContain('OK three times running');
+    expect(reasons).toContain('The exam is on');
+    expect(reasons).not.toMatch(/curve|×|SM-2/);
   });
 
   test('a per-item deck says it counts as one thing', () => {

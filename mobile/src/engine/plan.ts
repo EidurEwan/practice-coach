@@ -1,4 +1,5 @@
-import { addDays, daysBetween, Day, formatShort, lateWords, weekStart } from './dates';
+import { BACK_TOPICS, isOff, setFor, situationOn } from './arrange';
+import { addDays, daysBetween, Day, dayOf, formatShort, lateWords, weekStart } from './dates';
 import {
   curveFor,
   FORMAT_LADDER,
@@ -43,10 +44,13 @@ export type PlanItem = {
 
 export type Plan = {
   day: Day;
+  /** What the day has room for: the limit in Settings, fewer on the first day back, and none on a day off. */
   capacity: number;
+  /** Topics already dealt with on this day. They use up its capacity. */
+  done: number;
   /** Everything due today or earlier, ranked. */
   due: PlanItem[];
-  /** The front of that list, up to capacity. */
+  /** The front of that list, up to what is left of the capacity. */
   focus: PlanItem[];
   /** The rest — ranked, never a to-do list. */
   backlog: PlanItem[];
@@ -125,6 +129,69 @@ function primaryFlag(flags: Flag[]): Flag | null {
   return null;
 }
 
+type Flagged = { topic: Topic; flags: Flag[]; daysLate: number };
+
+/**
+ * Most urgent first. Among those with the same rank whose exam is close, the
+ * one that counts for more goes first. They trade the places they already have:
+ * comparing them one way with each other and another way with the rest could go
+ * round in a circle.
+ */
+function sortUrgent<T extends Flagged>(doc: Doc, day: Day, items: T[]): T[] {
+  const out = [...items].sort((a, b) => {
+    const r = rankOf(a.flags) - rankOf(b.flags);
+    if (r !== 0) return r;
+    if (a.daysLate !== b.daysLate) return b.daysLate - a.daysLate;
+    const [x, y] = [setFor(a.topic), setFor(b.topic)];
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
+  const close = new Set(doc.skills.filter((s) => inDeadlineWindow(doc, s, day)).map((s) => s.id));
+  if (!close.size) return out;
+  const places = new Map<number, number[]>();
+  out.forEach((i, at) => {
+    if (!close.has(i.topic.skill_id)) return;
+    const rank = rankOf(i.flags);
+    places.set(rank, (places.get(rank) ?? []).concat(at));
+  });
+  for (const at of places.values()) {
+    const sorted = at.map((n) => out[n]).sort((a, b) => b.topic.exam_weight - a.topic.exam_weight);
+    at.forEach((n, i) => (out[n] = sorted[i]));
+  }
+  return out;
+}
+
+/** Pairs of things you mix up, both directions. */
+function mixupsOf(doc: Doc): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const p of doc.pairs) {
+    out.set(p.topic_a, (out.get(p.topic_a) ?? []).concat(p.topic_b));
+    out.set(p.topic_b, (out.get(p.topic_b) ?? []).concat(p.topic_a));
+  }
+  return out;
+}
+
+/**
+ * Once both of a confusable pair are stable, they stop being held apart and
+ * are practised together on purpose: discrimination is the point.
+ */
+function colliderOf(topic: Topic, mixups: Map<string, string[]>, live: Map<string, Topic>): Topic | null {
+  if (isShaky(topic)) return null;
+  return (mixups.get(topic.id) ?? []).map((id) => live.get(id)).find((o): o is Topic => !!o && !isShaky(o)) ?? null;
+}
+
+/** The topics in the order the day would take them. */
+export function byUrgency(doc: Doc, topics: Topic[], day: Day): Topic[] {
+  const mixups = mixupsOf(doc);
+  const live = new Map(mixups.size ? activeTopics(doc, day).map((t) => [t.id, t]) : []);
+  const close = new Set(doc.skills.filter((s) => inDeadlineWindow(doc, s, day)).map((s) => s.id));
+  const items = topics.map((topic) => {
+    const flags = flagsFor(topic, day, close.has(topic.skill_id) && topic.exam_weight > 0);
+    if (colliderOf(topic, mixups, live)) flags.push('collide');
+    return { topic, flags, daysLate: Math.max(0, daysBetween(topic.due_on, day)) };
+  });
+  return sortUrgent(doc, day, items).map((i) => i.topic);
+}
+
 /** The line under the title: what this session actually is. */
 export function methodLine(
   skill: Skill,
@@ -136,7 +203,7 @@ export function methodLine(
   if (flags.includes('deadline')) return FORMAT_LADDER[TOP_OF_LADDER].line;
   if (collideWith) return `Mixed with ${collideWith.title} — tell the two apart, one problem at a time.`;
   if (topic.format_rung > 0) return FORMAT_LADDER[topic.format_rung].line;
-  if (skill.genre === 'reasoning' && partner) return `Interleaved with ${partner.title} — never drilled alone.`;
+  if (skill.genre === 'reasoning' && partner) return `Do a few problems, with one or two on ${partner.title} mixed in.`;
   return methodFor(skill.genre, skill.physical_kind);
 }
 
@@ -154,80 +221,59 @@ function reasonsFor(
   partner: Topic | null,
   partnerWhy: string,
   daysLate: number,
-  heldApartFrom: Topic | null,
+  day: Day,
 ): string[] {
   const out: string[] = [];
+  const target = targetOf(doc, skill);
+  const moved = topic.due_on > day ? null : topic.arranged?.why;
+
+  if (topic.due_on > day) out.push('You asked for more, and this one comes up next.');
+  if (moved === 'exam' && target) out.push(`The exam is on ${formatShort(target)}, so it comes round once more before then.`);
+  if (moved === 'off') out.push('It was set for a day off, so it comes now.');
+  if (moved === 'back') out.push('You were away, so it waited until today.');
 
   if (flags.includes('overdue')) {
+    out.push(`It was due ${daysLate === 1 ? 'yesterday' : `${daysLate} days ago`}, and what has waited longest comes first.`);
+  }
+  if (flags.includes('weak')) {
+    out.push('It has been hard three times running, so it comes back sooner than the rest.');
+    if (topic.sub_skill) out.push(`You said the hard part is: ${topic.sub_skill}. Start there.`);
+  }
+  if (flags.includes('plateau')) {
+    out.push(`It has gone OK three times running, so the practice gets harder: ${FORMAT_LADDER[topic.format_rung].name.toLowerCase()}.`);
+  }
+  if (flags.includes('deadline')) {
     out.push(
-      daysLate === 1
-        ? 'Due yesterday — overdue work is ranked first.'
-        : `Due ${daysLate} days ago — overdue work is ranked first.`,
+      moved === 'exam'
+        ? 'Practise with a clock and without notes, as in the exam.'
+        : `The exam is on ${formatShort(target!)}, so practise with a clock and without notes.`,
+    );
+  }
+  if (flags.includes('collide')) {
+    out.push('You marked these two as easy to mix up. Both are steady now, so you practise telling them apart.');
+  }
+  if (!out.length) {
+    out.push(
+      topic.repetition < 2 && !topic.last_reviewed_at
+        ? 'It is new, so it comes back soon after you first studied it.'
+        : `It was set to come back after ${topic.interval_days} ${topic.interval_days === 1 ? 'day' : 'days'}, just before you would start to forget it.`,
     );
   }
   if (skill.genre === 'reasoning' && partner) {
-    out.push(`Reasoning topics are never scheduled alone. ${partner.title} was picked because ${partnerWhy}.`);
+    out.push(`${partner.title} is mixed in because ${partnerWhy}.`);
   }
-  if (flags.includes('weak')) {
-    out.push(
-      `Three hard or failed ratings running. A permanent ×0.7 penalty now applies, compounding to a floor of 0.4 — this one is at ×${topic.penalty.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')}.`,
-    );
-    if (topic.sub_skill) {
-      out.push(`You named ${topic.sub_skill} as the failing sub-skill, so this session targets that rather than the whole topic.`);
-    }
-  }
-  if (flags.includes('plateau')) {
-    out.push(
-      `Three OKs running reads as a plateau, not stability. The format has escalated to ${FORMAT_LADDER[topic.format_rung].name.toLowerCase()}.`,
-    );
-    out.push(
-      topic.format_rung >= TOP_OF_LADDER
-        ? 'Top of the ladder. From here the next gain comes from external feedback, not from another format.'
-        : `${TOP_OF_LADDER - topic.format_rung} ${TOP_OF_LADDER - topic.format_rung === 1 ? 'rung' : 'rungs'} left on the ladder.`,
-    );
-  }
-  if (flags.includes('deadline')) {
-    const target = targetOf(doc, skill)!;
-    out.push(
-      `Inside the ${doc.settings.pre_deadline_days}-day window before ${skill.target_date ? 'this skill\u2019s target date' : 'the exam'}, ${formatShort(
-        target,
-      )}, so practice switches to timed, exam-format conditions.`,
-    );
-  }
-  if (skill.calibration !== 1) {
-    out.push(
-      `Every gap in this skill is ×${skill.calibration.toFixed(2)} — your forgetting-rate diagnostic ${
-        skill.calibration > 1 ? 'found you hold on to it longer than average' : 'found it fades faster than average'
-      }.`,
-    );
-  }
-  if (heldApartFrom) {
-    out.push(`Held apart from ${heldApartFrom.title} while either is shaky, so the two do not blur together.`);
-  }
-  if (flags.includes('collide')) {
-    out.push(
-      'You marked these two as easy to mix up. Both are stable now, so they are practised together on purpose — telling them apart is the skill.',
-    );
-  }
-
   if (isPerItem(skill.genre)) {
-    out.push(
-      `Per-item SM-2 — the deck counts as one thing, not one per card. Ease ${topic.ease.toFixed(1)}, review ${topic.repetition + 1}.`,
-    );
-  } else {
-    const curve = curveFor(skill.genre).slice(0, 5).join(' → ');
-    out.push(
-      `${skill.genre === 'physical' ? 'Expanding' : 'Compressed'} curve: ${curve}. This is review ${topic.repetition + 1}.`,
-    );
+    out.push('If this is a whole deck of cards, it counts as one thing, not one per card.');
   }
   if (skill.genre === 'physical') {
     out.push(
-      skill.physical_kind === 'open'
-        ? 'Open skill, so it was never blocked — variable from day one.'
-        : topic.repetition < 2
-          ? 'Closed skill: blocked reps for the first two sessions, then randomised.'
-          : 'Closed skill, past its two blocked sessions — randomised from here.',
+      skill.physical_kind === 'open' || topic.repetition >= 2
+        ? 'Change something each time you do it. That is what makes it hold.'
+        : 'It is new, so repeat it the same way for now. Variation comes later.',
     );
+  }
+  if (skill.calibration !== 1) {
+    out.push(`You ${skill.calibration > 1 ? 'hold on to this subject longer' : 'forget this subject faster'} than most, so its gaps are ${skill.calibration > 1 ? 'longer' : 'shorter'}.`);
   }
   return out;
 }
@@ -243,44 +289,57 @@ function pickPartner(
   topic: Topic,
   dueIds: Set<string>,
   day: Day,
+  mixups: string[],
 ): { partner: Topic | null; why: string } {
-  const siblings = activeTopics(doc, day).filter((t) => t.skill_id === skill.id && t.id !== topic.id);
+  // Two things that blur together are held apart while either is shaky, so one
+  // of them must not turn up as the other's warm-up either.
+  const usable = activeTopics(doc, day).filter(
+    (t) => t.id !== topic.id && !(mixups.includes(t.id) && (isShaky(t) || isShaky(topic))),
+  );
+  const siblings = usable.filter((t) => t.skill_id === skill.id);
   const dueSibling = siblings.find((t) => dueIds.has(t.id));
-  if (dueSibling) return { partner: dueSibling, why: 'it is due in the same skill, so the pair costs one session rather than two' };
+  if (dueSibling) return { partner: dueSibling, why: 'it is due too, and switching between them makes you choose the method yourself' };
   const booster = siblings.sort((a, b) => daysBetween(b.due_on, a.due_on))[0];
-  if (booster) return { partner: booster, why: 'it is the nearest thing in this skill — a light booster, its own schedule untouched' };
-  const cross = activeTopics(doc, day).find((t) => t.skill_id !== skill.id);
-  if (cross) return { partner: cross, why: 'this skill has only one topic, so the partner comes from another skill' };
+  if (booster) return { partner: booster, why: 'switching between topics makes you choose the method yourself' };
+  const cross = usable.find((t) => t.skill_id !== skill.id);
+  if (cross) return { partner: cross, why: 'this subject has only one topic, so this one comes from another subject' };
   return { partner: null, why: '' };
 }
 
-export function buildPlan(doc: Doc, day: Day): Plan {
-  const capacity = doc.settings.daily_capacity;
+/**
+ * `extra` raises the day's limit, for someone who has finished and asks for
+ * more. Without it a finished day stays finished: the backlog used to refill
+ * the set as fast as it was cleared, so a busy day had no end.
+ *
+ * On a day off nothing is due, and on the first day back most of it waits. Ask
+ * for more there and you get what comes up next.
+ */
+export function buildPlan(doc: Doc, day: Day, extra = 0): Plan {
+  const situation = situationOn(doc, day);
+  const off = situation.kind === 'off';
+  const limit = doc.settings.daily_capacity;
+  const capacity = off ? 0 : situation.kind === 'back' ? Math.min(limit, BACK_TOPICS) : limit;
+  const ratedIds = new Set(doc.reviews.filter((r) => dayOf(r.rated_at) === day).map((r) => r.topic_id));
   const topics = activeTopics(doc, day);
-  const dueTopics = topics.filter((t) => daysBetween(t.due_on, day) >= 0);
+  const dueTopics = off ? [] : topics.filter((t) => daysBetween(t.due_on, day) >= 0);
+  // One rated and due again the same day (an undo, a backdated log) is work
+  // still to do, so it does not count as done.
+  const done = [...ratedIds].filter((id) => !dueTopics.some((t) => t.id === id)).length;
+  const room = Math.max(0, capacity + extra - done);
   const dueIds = new Set(dueTopics.map((t) => t.id));
   const byId = new Map(doc.topics.map((t) => [t.id, t]));
 
-  // Pairs of things you mix up, both directions.
-  const partnerOf = new Map<string, string[]>();
-  for (const p of doc.pairs) {
-    partnerOf.set(p.topic_a, (partnerOf.get(p.topic_a) ?? []).concat(p.topic_b));
-    partnerOf.set(p.topic_b, (partnerOf.get(p.topic_b) ?? []).concat(p.topic_a));
-  }
+  const partnerOf = mixupsOf(doc);
   const live = new Map(topics.map((t) => [t.id, t]));
 
-  const items: PlanItem[] = dueTopics.map((topic) => {
+  const itemFor = (topic: Topic): PlanItem => {
     const skill = skillById(doc, topic.skill_id)!;
-    const flags = flagsFor(topic, day, inDeadlineWindow(doc, skill, day));
-    // Once both of a confusable pair are stable, they stop being held apart
-    // and are practised together on purpose — discrimination is the point.
-    const collideWith = isShaky(topic)
-      ? null
-      : (partnerOf.get(topic.id) ?? []).map((id) => live.get(id)).find((o): o is Topic => !!o && !isShaky(o)) ?? null;
+    const flags = flagsFor(topic, day, topic.exam_weight > 0 && inDeadlineWindow(doc, skill, day));
+    const collideWith = colliderOf(topic, partnerOf, live);
     if (collideWith) flags.push('collide');
     const daysLate = Math.max(0, daysBetween(topic.due_on, day));
     const { partner, why } =
-      skill.genre === 'reasoning' && !collideWith ? pickPartner(doc, skill, topic, dueIds, day) : { partner: null, why: '' };
+      skill.genre === 'reasoning' && !collideWith ? pickPartner(doc, skill, topic, dueIds, day, partnerOf.get(topic.id) ?? []) : { partner: null, why: '' };
     return {
       topic,
       skill,
@@ -292,16 +351,11 @@ export function buildPlan(doc: Doc, day: Day): Plan {
       partner,
       heldApartFrom: null,
       collideWith,
-      reasons: reasonsFor(doc, skill, topic, flags, partner, why, daysLate, null),
+      reasons: reasonsFor(doc, skill, topic, flags, partner, why, daysLate, day),
     };
-  });
+  };
 
-  items.sort((a, b) => {
-    const r = rankOf(a.flags) - rankOf(b.flags);
-    if (r !== 0) return r;
-    if (a.daysLate !== b.daysLate) return b.daysLate - a.daysLate;
-    return a.topic.due_on < b.topic.due_on ? -1 : a.topic.due_on > b.topic.due_on ? 1 : 0;
-  });
+  const items = sortUrgent(doc, day, dueTopics.map(itemFor));
 
   // Confusable pairs are held apart while either is shaky: whichever ranks
   // lower waits, and is told why.
@@ -309,28 +363,50 @@ export function buildPlan(doc: Doc, day: Day): Plan {
   const focus: PlanItem[] = [];
   const deferred: PlanItem[] = [];
   const rest: PlanItem[] = [];
-  const placed = new Set<string>();
+  // Starts with what was already practised today: two things that blur together
+  // are kept off the same day, not merely off the same list.
+  const placed = new Set<string>(ratedIds);
 
-  for (const item of items) {
-    const clash = (partnerOf.get(item.topic.id) ?? [])
+  const clashOf = (topic: Topic) =>
+    (partnerOf.get(topic.id) ?? [])
       .filter((id) => placed.has(id))
       .map((id) => byId.get(id))
-      .find((other) => !!other && (isShaky(other) || isShaky(item.topic)));
+      .find((other) => !!other && (isShaky(other) || isShaky(topic)));
+
+  for (const item of items) {
+    const clash = clashOf(item.topic);
 
     if (clash) {
       const held: PlanItem = {
         ...item,
         heldApartFrom: clash,
-        reasons: reasonsFor(doc, item.skill, item.topic, item.flags, item.partner, '', item.daysLate, clash),
+        reasons: [
+          `Held apart from ${clash.title} while either is shaky, so you do not mix them up.`,
+          ...item.reasons,
+        ],
       };
       deferred.push(held);
       continue;
     }
-    if (focus.length < capacity) {
+    if (focus.length < room) {
       focus.push(item);
       placed.add(item.topic.id);
     } else {
       rest.push(item);
+    }
+  }
+
+  // More was asked for than is due. A day off takes whatever is next. Any other
+  // day takes what was moved out of it, once its own share is done.
+  if (extra > 0 && focus.length < room && (situation.kind !== 'normal' || done >= capacity)) {
+    const next = topics
+      .filter((t) => !ratedIds.has(t.id) && !dueIds.has(t.id) && (off || (!!t.arranged && t.arranged.from <= day)))
+      .sort((a, b) => (a.due_on !== b.due_on ? (a.due_on < b.due_on ? -1 : 1) : setFor(a) < setFor(b) ? -1 : setFor(a) > setFor(b) ? 1 : 0));
+    for (const topic of next) {
+      if (focus.length >= room) break;
+      if (clashOf(topic)) continue;
+      focus.push(itemFor(topic));
+      placed.add(topic.id);
     }
   }
 
@@ -340,10 +416,11 @@ export function buildPlan(doc: Doc, day: Day): Plan {
   return {
     day,
     capacity,
+    done,
     due: items,
     focus,
     backlog,
-    over: Math.max(0, items.length - capacity),
+    over: Math.max(0, items.length - room),
     movable,
   };
 }
@@ -372,7 +449,7 @@ export function dayAsText(plan: Plan): string {
 /**
  * Moves the movable overflow onto the next day with room. Overdue work and
  * priority weak points never move — the offer is to reshape the week, not to
- * pretend the arrears are not there.
+ * pretend the arrears are not there. Days off are stepped over.
  */
 export function redistribute(doc: Doc, day: Day): { id: string; due_on: Day }[] {
   const plan = buildPlan(doc, day);
@@ -389,7 +466,7 @@ export function redistribute(doc: Doc, day: Day): { id: string; due_on: Day }[] 
   for (const item of plan.movable) {
     let target = addDays(day, 1);
     for (let i = 0; i < 365; i++) {
-      if ((load.get(target) ?? 0) < capacity) break;
+      if ((load.get(target) ?? 0) < capacity && !isOff(doc, target)) break;
       target = addDays(target, 1);
     }
     load.set(target, (load.get(target) ?? 0) + 1);

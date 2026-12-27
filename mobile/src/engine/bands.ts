@@ -35,3 +35,11 @@ export type Pip = { filled: boolean; width: number };
 export function pipsFor(band: Band): Pip[] {
   return [1, 2, 3, 4, 5].map((i) => ({ filled: i <= band.level, width: i <= band.level ? 7 : 5 }));
 }
+
+export const STRENGTHS = ['Shaky', 'Getting there', 'Strong'] as const;
+
+/** The five bands as three, which is as many as a list can show at a glance. */
+export function strengthOf(intervalDays: number): 0 | 1 | 2 {
+  const { level } = bandFor(intervalDays);
+  return level === 1 ? 0 : level <= 3 ? 1 : 2;
+}

@@ -1,7 +1,7 @@
 import { Doc, emptyDoc } from '../../engine/types';
-import { CollectionName, COLLECTIONS } from '../../store/persistence';
+import { apply, CollectionName, COLLECTIONS, difference } from '../../store/change';
 import { LocalReplica, metaStore, syncOnce, SyncReport } from '../engine';
-import { FeedRow, LocalPatch, WireRow } from '../protocol';
+import { FeedRow, WireRow } from '../protocol';
 import { PushResult, Remote } from '../remote';
 
 type Stored = Omit<FeedRow, 'updated_at'> & { updated_at: string; user: string };
@@ -115,7 +115,7 @@ const strip = ({ user: _, ...r }: Stored): FeedRow => ({ ...r });
 /**
  * A phone: what is on screen (`doc`), what is saved (`disk`), and sync's
  * bookkeeping. Sync changes the screen through `apply` and the disk only
- * through the patch it returns — so if a patch ever leaves out a change,
+ * through the difference, as the store does. So if that ever leaves out a change,
  * `disk` stops matching `doc` and `expectSaved` says so.
  */
 export class Device {
@@ -156,10 +156,10 @@ export class Device {
     generation: () => this.erasures,
     read: () => this.doc,
     apply: async (change) => {
-      const result = change(this.doc);
-      if (!result) return;
-      this.doc = result.doc;
-      this.disk = applyPatch(this.disk, result.patch);
+      const next = change(this.doc);
+      if (!next) return;
+      this.disk = clone(apply({ doc: this.disk, meta: {} }, difference(this.doc, next)).doc);
+      this.doc = next;
     },
   };
 
@@ -182,18 +182,6 @@ export class Device {
 
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
-}
-
-function applyPatch(disk: Doc, patch: LocalPatch): Doc {
-  const next = clone(disk);
-  for (const c of COLLECTIONS) {
-    const rows = new Map((next[c] as { id: string }[]).map((r) => [r.id, r]));
-    for (const id of patch.removes[c] ?? []) rows.delete(id);
-    for (const r of (patch.upserts[c] ?? []) as { id: string }[]) rows.set(r.id, clone(r));
-    (next as Record<string, unknown>)[c] = [...rows.values()];
-  }
-  if (patch.settings) next.settings = clone(patch.settings);
-  return next;
 }
 
 /** Ids per collection, sorted — for comparing two documents' contents. */

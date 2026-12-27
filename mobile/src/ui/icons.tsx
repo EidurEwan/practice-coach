@@ -57,54 +57,55 @@ export function Forward({ size = 18, color }: IconProps) {
   );
 }
 
-export function SettingsGlyph({ size = 19, color }: IconProps) {
+export function SettingsGlyph({ size = 22, color }: IconProps) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none">
-      <Circle cx={10} cy={10} r={2.6} stroke={color} strokeWidth={1.6} />
-      <Circle cx={10} cy={10} r={6.4} stroke={color} strokeWidth={1.6} />
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M4 8h9M19 8h1M4 16h1M11 16h9" />
+      <Circle cx={16} cy={8} r={3} />
+      <Circle cx={8} cy={16} r={3} />
     </Svg>
   );
 }
 
-export function Plus({ size = 23, color }: IconProps) {
+export function Plus({ size = 22, color }: IconProps) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none">
-      <Path d="M10 4.6v10.8M4.6 10h10.8" stroke={color} strokeWidth={1.9} strokeLinecap="round" />
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M12 5v14M5 12h14" />
     </Svg>
   );
 }
 
-export function TodayGlyph({ size = 20, color }: IconProps) {
+export function Close({ size = 22, color }: IconProps) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none">
-      <Circle cx={10} cy={10} r={7.2} stroke={color} strokeWidth={1.6} />
-      <Circle cx={10} cy={10} r={3} fill={color} />
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M6 6l12 12M18 6L6 18" />
     </Svg>
   );
 }
 
-export function UpcomingGlyph({ size = 20, color }: IconProps) {
+/** A stack of cards, which is what Today is. */
+export function TodayGlyph({ size = 22, color }: IconProps) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none">
-      <Rect x={3} y={4.6} width={14} height={12} rx={3} stroke={color} strokeWidth={1.6} />
-      <Path d="M3 8.4h14M7 3v3M13 3v3" stroke={color} strokeWidth={1.6} strokeLinecap="round" />
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <Rect x={4} y={4} width={16} height={11} rx={2.5} />
+      <Path d="M6 18.5h12M8 21.5h8" />
     </Svg>
   );
 }
 
-export function ProgressGlyph({ size = 20, color }: IconProps) {
+export function PlanGlyph({ size = 22, color }: IconProps) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none">
-      <Path d="M3 14.6l4.3-4.6 3.3 2.9L16.4 6.4" stroke={color} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" />
-      <Path d="M3 17h14" stroke={color} strokeWidth={1.6} strokeLinecap="round" />
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <Rect x={4} y={5} width={16} height={15} rx={2.5} />
+      <Path d="M4 10h16M9 3v4M15 3v4" />
     </Svg>
   );
 }
 
-export function SkillsGlyph({ size = 20, color }: IconProps) {
+export function SubjectsGlyph({ size = 22, color }: IconProps) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none">
-      <Path d="M4.5 15V9M10 15V5M15.5 15v-4" stroke={color} strokeWidth={1.7} strokeLinecap="round" />
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      <Path d="M4 6h16M4 12h11M4 18h6" />
     </Svg>
   );
 }
@@ -113,34 +114,6 @@ export function Check({ size = 14, color, weight = 2.6 }: IconProps & { weight?:
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Path d="M5 12.5l4.5 4.5L19 7.5" stroke={color} strokeWidth={weight} strokeLinecap="round" strokeLinejoin="round" />
-    </Svg>
-  );
-}
-
-export function Pencil({ size = 15, color }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none">
-      <Path
-        d="M13.2 3.6l3.2 3.2L7.6 15.6 4 16.6l1-3.6z"
-        stroke={color}
-        strokeWidth={1.6}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-}
-
-export function Archive({ size = 15, color }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none">
-      <Path
-        d="M3.5 5.5h13M5 5.5v9.5a1 1 0 001 1h8a1 1 0 001-1V5.5M8 9h4"
-        stroke={color}
-        strokeWidth={1.6}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
     </Svg>
   );
 }

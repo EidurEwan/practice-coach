@@ -77,7 +77,6 @@ describe('what comes down', () => {
     const theirs = topic({ id: 't', title: 'theirs', updated_at: T1 });
     const r = applyIncoming(live, emptyBase(), [wire({ collection: 'topics', id: 't', updated_at: T1, data: theirs })]);
     expect(r.doc.topics[0].title).toBe('theirs');
-    expect(r.patch.upserts.topics).toEqual([theirs]);
     expect(r.base.topics.t).toBe(stampOf(T1));
   });
 
@@ -106,7 +105,7 @@ describe('what comes down', () => {
       wire({ collection: 'topics', id: 't', updated_at: '2026-10-01T10:00:00+00:00', data: reordered }),
     ]);
     expect(r.changed).toBe(0);
-    expect(r.patch.upserts).toEqual({});
+    expect(r.doc.topics[0]).toBe(mine);
   });
 
   test('a tombstone deletes the row here, even one edited since', () => {
@@ -115,7 +114,6 @@ describe('what comes down', () => {
     base.topics.t = stampOf(T0);
     const r = applyIncoming(live, base, [wire({ collection: 'topics', id: 't', deleted: true })]);
     expect(r.doc.topics).toEqual([]);
-    expect(r.patch.removes.topics).toEqual(['t']);
     expect(r.base.topics).toEqual({});
   });
 
@@ -148,7 +146,7 @@ describe('what comes down', () => {
     const theirs = { ...DEFAULT_SETTINGS, daily_capacity: 12, onboarded: true, updated_at: T0 };
     const r = applyIncoming(live, emptyBase(), [wire({ collection: 'settings', id: 'settings', updated_at: T0, data: theirs })]);
     expect(r.doc.settings.daily_capacity).toBe(12);
-    expect(r.patch.settings).toEqual(theirs);
+    expect(r.doc.settings).toEqual(theirs);
     expect(outgoing(r.doc, r.base, NOW)).toEqual([]);
   });
 
@@ -193,8 +191,8 @@ describe('orphans', () => {
       ],
     });
     const r = sweepOrphans(live)!;
-    expect(r.patch.removes).toEqual({ topics: ['stray'], reviews: ['r-stray'], pairs: ['p'], log_entries: ['l-stray'] });
-    expect(r.doc.topics.map((t) => t.id)).toEqual(['ok']);
+    expect([...r.topics, ...r.reviews, ...r.pairs, ...r.log_entries].map((x) => x.id)).toEqual(['ok', 'r-ok', 'l-ok']);
+    expect(r.topics[0]).toBe(live.topics[0]);
   });
 
   test('a tidy document is left as it is', () => {

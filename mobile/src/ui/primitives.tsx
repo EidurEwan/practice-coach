@@ -1,7 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
+  LayoutChangeEvent,
   Pressable,
   PressableProps,
   StyleProp,
@@ -13,8 +14,12 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '../theme/theme';
-import { HIT_SLOP, motion, NATIVE_DRIVER, radius, TOUCH, type, UI_FONT } from '../theme/tokens';
+import { HIT_SLOP, motion, NATIVE_DRIVER, ON_HUE, radius, TOUCH, type, uiFont } from '../theme/tokens';
+import { ahead, behind, covered, fillInset, mixHex, stretchPath } from './controlShape';
+import { Circle } from './metaball';
+import { useBlobs, useTween } from './motion';
 
 /* -------------------------------------------------------------------- text */
 
@@ -27,17 +32,17 @@ type TxtProps = TextProps & {
 /** All type comes off the scale; `c` is the only per-call colour decision. */
 export function Txt({ v = 'body', c, style, children, ...rest }: TxtProps) {
   const t = useTheme();
+  const { fontWeight, fontFamily, ...look } = StyleSheet.flatten([type[v] as TextStyle, { color: c ?? t.c.tx }, style]);
   return (
-    <Text {...rest} style={[{ fontFamily: UI_FONT }, type[v] as TextStyle, { color: c ?? t.c.tx }, style]}>
+    <Text {...rest} style={[look, { fontFamily: fontFamily ?? uiFont(fontWeight) }]}>
       {children}
     </Text>
   );
 }
 
 export function Label({ children, style }: { children: React.ReactNode; style?: StyleProp<TextStyle> }) {
-  const t = useTheme();
   return (
-    <Txt v="label" c={t.c.fnt} style={style}>
+    <Txt v="label" style={style}>
       {children}
     </Txt>
   );
@@ -143,6 +148,28 @@ export function Disclose({ children, style }: { children: React.ReactNode; style
   );
 }
 
+/**
+ * The mark on what is chosen, on its way to a new choice: its front goes ahead
+ * and its back follows. Places are counted, not measured, so only a new choice
+ * moves it and never a new layout. At rest the control draws the mark itself.
+ */
+export function useTravel(to: Circle | null, on: string) {
+  const target = to ? [{ ...to, key: 'mark', color: '' }] : [];
+  const [front] = useBlobs(target, on, { ease: ahead });
+  const [back] = useBlobs(target, on, { ease: behind });
+  const there = (c?: Circle) => (to && c ? c.x === to.x && c.y === to.y && c.r === to.r : !to && !c);
+  return { front, back, moving: !there(front) || !there(back) };
+}
+
+function useSize() {
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const onLayout = (e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    setSize((s) => (s?.width === width && s.height === height ? s : { width, height }));
+  };
+  return [size, onLayout] as const;
+}
+
 /* ------------------------------------------------------------------- shell */
 
 export function Card({
@@ -156,7 +183,7 @@ export function Card({
 }) {
   const t = useTheme();
   return (
-    <View style={[{ backgroundColor: t.c.surf, borderRadius: radius.card, padding }, t.shadow, style]}>
+    <View style={[{ backgroundColor: t.c.sunk, borderRadius: radius.card, padding }, style]}>
       {children}
     </View>
   );
@@ -185,6 +212,25 @@ export function Dot({ color, size = 8 }: { color: string; size?: number }) {
   return <View style={{ width: size, height: size, borderRadius: size, backgroundColor: color }} />;
 }
 
+/** One line of a list: a subject, a name, and when. */
+export function LineItem({ color, title, note, children }: { color: string; title: string; note?: string; children?: React.ReactNode }) {
+  const t = useTheme();
+  return (
+    <View style={{ minHeight: 46, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+      <Dot color={color} size={20} />
+      <Txt v="rowTitle" style={{ flex: 1 }}>
+        {title}
+      </Txt>
+      {note ? (
+        <Txt v="secondary" c={t.c.mut}>
+          {note}
+        </Txt>
+      ) : null}
+      {children}
+    </View>
+  );
+}
+
 /* ------------------------------------------------------------------ badges */
 
 export function Badge({ text, fg, bg }: { text: string; fg?: string; bg?: string }) {
@@ -200,6 +246,8 @@ export function Badge({ text, fg, bg }: { text: string; fg?: string; bg?: string
 
 /* ------------------------------------------------------------------- chips */
 
+const CHIP_PAD = 16;
+
 export function Chip({
   label,
   selected,
@@ -210,44 +258,78 @@ export function Chip({
   label: string;
   selected?: boolean;
   onPress?: () => void;
+  /** A subject's colour, which it fills with when chosen. */
   hue?: string;
   style?: StyleProp<ViewStyle>;
 }) {
   const t = useTheme();
+  const [size, onLayout] = useSize();
+  const target = selected ? 1 : 0;
+  const p = useTween(target, motion.blob, ahead);
+  const filling = !!size && p !== target;
+  const fill = hue ?? t.c.acc;
+  const text = (c: string) => (
+    <Txt v="secondary" c={c} numberOfLines={1} style={{ fontWeight: '500' }}>
+      {label}
+    </Txt>
+  );
+  const chosen = text(hue ? ON_HUE : t.c.accFg);
+
   return (
     <Press
       onPress={onPress}
+      onLayout={onLayout}
+      accessibilityLabel={label}
       accessibilityState={{ selected: !!selected }}
       style={[
         {
-          minHeight: 36,
-          paddingHorizontal: 12,
+          minHeight: TOUCH,
+          maxWidth: '100%',
+          paddingHorizontal: CHIP_PAD,
           borderRadius: radius.chip,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 7,
-          backgroundColor: selected ? t.c.accT : t.c.sunk,
-          borderWidth: 1.5,
-          borderColor: selected ? t.c.acc : 'transparent',
+          justifyContent: 'center',
+          backgroundColor: selected && !filling ? fill : t.c.sunk,
         },
         style,
       ]}
     >
-      {hue ? <Dot color={hue} size={7} /> : null}
-      <Txt v="secondary" c={selected ? t.c.acc : t.c.mut} style={{ fontWeight: '500' }}>
-        {label}
-      </Txt>
+      {selected && !filling ? chosen : text(t.c.tx)}
+      {filling ? (
+        <ChipFill inset={fillInset(p, size.width, size.height)} color={fill} pad={StyleSheet.flatten(style)?.paddingHorizontal ?? CHIP_PAD}>
+          {chosen}
+        </ChipFill>
+      ) : null}
     </Press>
+  );
+}
+
+/**
+ * The fill carries its own copy of the label and cuts it off at its edge, so
+ * every letter is in the colour that reads on what is behind it.
+ */
+function ChipFill({ inset: { x, y }, color, pad, children }: { inset: { x: number; y: number }; color: string; pad: ViewStyle['paddingHorizontal']; children: React.ReactNode }) {
+  return (
+    <View
+      pointerEvents="none"
+      aria-hidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ position: 'absolute', left: x, right: x, top: y, bottom: y, borderRadius: radius.chip, overflow: 'hidden', backgroundColor: color }}
+    >
+      <View style={{ position: 'absolute', left: -x, right: -x, top: -y, bottom: -y, paddingHorizontal: pad, justifyContent: 'center' }}>{children}</View>
+    </View>
   );
 }
 
 /* -------------------------------------------------------------- segmented */
 
+/** Between the options, and around them. */
+const SEG_GAP = 4;
+
 export function Segmented<T extends string>({
   options,
   value,
   onChange,
-  height = 38,
+  height = TOUCH,
 }: {
   options: { key: T; label: string }[];
   value: T;
@@ -255,22 +337,29 @@ export function Segmented<T extends string>({
   height?: number;
 }) {
   const t = useTheme();
-
-  /*
-    The selected segment has to sit *above* its track, and in a dark palette
-    "above" means lighter. Using surf-on-sunk for both themes inverts that:
-    light lifts 228 → 251, dark drops 42 → 30, so the chosen option reads as a
-    hole punched in the track and the ones you did not choose look active.
-    Going a step down for the track instead keeps the same 22-point lift in
-    both, with each token still doing its own job — a recess and a surface.
-  */
-  const track = t.dark ? t.c.bg : t.c.sunk;
-  const raised = t.dark ? t.c.sunk : t.c.surf;
+  const [size, onLayout] = useSize();
+  const chosen = options.findIndex((o) => o.key === value);
+  const { front, back, moving } = useTravel(chosen < 0 ? null : { x: chosen, y: 0, r: 1 }, value);
+  const travelling = moving && !!size && !!front && !!back;
+  // Every option is as wide as the next, so the row's width gives them all.
+  const width = size ? (size.width - SEG_GAP * (options.length + 1)) / options.length : 0;
+  const left = (place: number) => SEG_GAP + place * (width + SEG_GAP);
 
   return (
-    <View style={{ flexDirection: 'row', gap: 3, backgroundColor: track, borderRadius: radius.input, padding: 3 }}>
-      {options.map((o) => {
+    <View onLayout={onLayout} style={{ flexDirection: 'row', gap: SEG_GAP, backgroundColor: t.c.sunk, borderRadius: radius.input, padding: SEG_GAP }}>
+      {travelling ? (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Svg width={size.width} height={size.height}>
+            <Path
+              d={stretchPath(left(front.x), left(back.x), { width, height: size.height - 2 * SEG_GAP, top: SEG_GAP, corner: radius.chip })}
+              fill={t.c.raised}
+            />
+          </Svg>
+        </View>
+      ) : null}
+      {options.map((o, i) => {
         const on = o.key === value;
+        const lit = travelling ? covered(i, front.x, back.x) : on ? 1 : 0;
         return (
           <Press
             key={o.key}
@@ -280,13 +369,13 @@ export function Segmented<T extends string>({
             style={{
               flex: 1,
               minHeight: height,
-              borderRadius: 10,
+              borderRadius: radius.chip,
               alignItems: 'center',
               justifyContent: 'center',
-              backgroundColor: on ? raised : 'transparent',
+              backgroundColor: on && !travelling ? t.c.raised : 'transparent',
             }}
           >
-            <Txt v="secondary" c={on ? t.c.tx : t.c.fnt} style={{ fontWeight: '600' }} numberOfLines={1}>
+            <Txt v="secondary" c={mixHex(t.c.mut, t.c.tx, lit)} style={{ fontWeight: '600' }} numberOfLines={1}>
               {o.label}
             </Txt>
           </Press>
@@ -335,7 +424,7 @@ export function PrimaryButton({
       accessibilityState={{ disabled: !!disabled }}
       style={[
         {
-          minHeight: 50,
+          minHeight: 56,
           borderRadius: radius.button,
           flexDirection: 'row',
           alignItems: 'center',
@@ -347,12 +436,11 @@ export function PrimaryButton({
           borderColor: look.border,
           opacity: disabled ? 0.5 : 1,
         },
-        tone === 'accent' && !disabled ? t.glow : null,
         style,
       ]}
     >
       {icon}
-      <Txt v="body" c={look.fg} style={{ fontWeight: '500' }}>
+      <Txt v="heading" c={look.fg} style={{ textAlign: 'center' }}>
         {label}
       </Txt>
     </Press>
@@ -376,7 +464,7 @@ export function TextButton({
       onPress={onPress}
       style={[{ minHeight: TOUCH, alignItems: 'center', justifyContent: 'center' }, style]}
     >
-      <Txt v="body" c={color ?? t.c.mut} style={{ fontSize: 14 }}>
+      <Txt v={color ? 'body' : 'secondary'} c={color ?? t.c.mut} style={{ fontWeight: color ? '600' : '400' }}>
         {label}
       </Txt>
     </Press>
@@ -390,27 +478,30 @@ export function Field({
   onChangeText,
   placeholder,
   label,
+  name,
   hint,
   secure,
   autoCapitalize = 'sentences',
   keyboardType,
   onSubmitEditing,
-  bordered,
   multiline,
+  keepFocus,
 }: {
   value: string;
   onChangeText: (v: string) => void;
   placeholder?: string;
   label?: string;
+  /** What a screen reader calls it, when the label is drawn elsewhere. */
+  name?: string;
   hint?: string;
   secure?: boolean;
   autoCapitalize?: 'none' | 'sentences' | 'words';
   keyboardType?: 'default' | 'email-address' | 'number-pad';
   onSubmitEditing?: () => void;
-  /** The account screens use a bordered field on `surf`; forms use a sunk one. */
-  bordered?: boolean;
   /** For pasting a list: grows to a few lines and wraps instead of scrolling sideways. */
   multiline?: boolean;
+  /** Enter submits without closing the keyboard, for adding several in a row. */
+  keepFocus?: boolean;
 }) {
   const t = useTheme();
   const [focused, setFocused] = React.useState(false);
@@ -418,10 +509,13 @@ export function Field({
     <View>
       {label ? (
         <Row gap={8} align="baseline" style={{ marginBottom: 7 }}>
-          <Label>{label}</Label>
+          {/* Quieter than what is typed under it. */}
+          <Txt v="small" c={t.c.mut} style={{ fontWeight: '500' }}>
+            {label}
+          </Txt>
           <View style={{ flex: 1 }} />
           {hint ? (
-            <Txt v="secondary" c={t.c.fnt}>
+            <Txt v="small" c={t.c.fnt}>
               {hint}
             </Txt>
           ) : null}
@@ -429,14 +523,14 @@ export function Field({
       ) : null}
       <View
         style={{
-          minHeight: bordered ? 50 : 48,
-          borderRadius: bordered ? 13 : radius.input,
-          backgroundColor: bordered ? t.c.surf : t.c.sunk,
-          borderWidth: bordered ? 1 : 0,
-          // The accent focus ring is the only thing that moves on a field.
-          borderColor: focused ? t.c.acc : t.c.line,
+          minHeight: 56,
+          borderRadius: radius.input,
+          backgroundColor: 'transparent',
+          borderWidth: 2,
+          // Focus is the only thing that moves on a field.
+          borderColor: focused ? t.c.acc : t.c.edge,
           justifyContent: 'center',
-          paddingHorizontal: bordered ? 15 : 14,
+          paddingHorizontal: 20,
         }}
       >
         <TextInput
@@ -449,13 +543,14 @@ export function Field({
           autoCorrect={false}
           keyboardType={keyboardType}
           onSubmitEditing={onSubmitEditing}
+          blurOnSubmit={keepFocus ? false : undefined}
           multiline={multiline}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          accessibilityLabel={label ?? placeholder}
+          accessibilityLabel={label ?? name ?? placeholder}
           // The field draws its own focus ring; the browser's would sit on top of it.
           style={[
-            { fontSize: 16, color: t.c.tx, paddingVertical: 12 },
+            { fontFamily: uiFont(), fontSize: 17, color: t.c.tx, paddingVertical: 12, minWidth: 0 },
             multiline ? { minHeight: 132, textAlignVertical: 'top', lineHeight: 22 } : null,
             NO_OUTLINE,
           ]}
@@ -467,42 +562,34 @@ export function Field({
 
 /* ------------------------------------------------------------------ toggle */
 
-export function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
-  const t = useTheme();
-  const v = useRef(new Animated.Value(value ? 1 : 0)).current;
+const KNOB = { width: 26, height: 26, top: 4, corner: 13 };
+const KNOB_TRAVEL = 22;
 
-  useEffect(() => {
-    Animated.timing(v, {
-      toValue: value ? 1 : 0,
-      duration: t.reduceMotion ? 0 : motion.press,
-      easing: Easing.bezier(0.32, 0.72, 0, 1),
-      useNativeDriver: NATIVE_DRIVER,
-    }).start();
-  }, [t.reduceMotion, v, value]);
+export function Toggle({ value, onChange, label }: { value: boolean; onChange: (v: boolean) => void; label?: string }) {
+  const t = useTheme();
+  const { front, back, moving } = useTravel({ x: value ? 1 : 0, y: 0, r: 1 }, String(value));
+  const p = moving ? (front.x + back.x) / 2 : value ? 1 : 0;
+  const knob = mixHex('#ffffff', t.c.accFg, p);
+  const left = (place: number) => KNOB.top + place * KNOB_TRAVEL;
 
   return (
     <Pressable
       accessibilityRole="switch"
+      accessibilityLabel={label}
       accessibilityState={{ checked: value }}
       onPress={() => onChange(!value)}
       hitSlop={HIT_SLOP}
-      style={{
-        width: 44,
-        height: 26,
-        borderRadius: radius.pill,
-        padding: 2,
-        backgroundColor: value ? t.c.acc : t.c.sunk,
-      }}
+      style={{ width: 56, height: 34, borderRadius: radius.pill, backgroundColor: mixHex('#74818f', t.c.acc, p) }}
     >
-      <Animated.View
-        style={{
-          width: 22,
-          height: 22,
-          borderRadius: radius.pill,
-          backgroundColor: '#fff',
-          transform: [{ translateX: v.interpolate({ inputRange: [0, 1], outputRange: [0, 18] }) }],
-        }}
-      />
+      {moving ? (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Svg width={56} height={34}>
+            <Path d={stretchPath(left(front.x), left(back.x), KNOB)} fill={knob} />
+          </Svg>
+        </View>
+      ) : (
+        <View style={{ position: 'absolute', top: KNOB.top, left: left(p), width: KNOB.width, height: KNOB.height, borderRadius: radius.pill, backgroundColor: knob }} />
+      )}
     </Pressable>
   );
 }

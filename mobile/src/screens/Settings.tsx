@@ -1,49 +1,101 @@
-import DateTimePicker from '@react-native-community/datetimepicker';
 import React, { useEffect, useState } from 'react';
-import { Platform, Share, View } from 'react-native';
-import { formatWithYear, parseDay, toDay } from '../engine/dates';
+import { Share, View } from 'react-native';
+import { formatShort, formatWithYear } from '../engine/dates';
+import { comingOff } from '../engine/daysOff';
 import { ThemeChoice } from '../engine/types';
 import { useNav } from '../nav/router';
 import { useStore } from '../store/store';
 import { useAuth } from '../sync/auth';
 import { DEFAULT_REMINDERS, ReminderPrefs, timeLabel } from '../notify/reminders';
-import { ACCOUNTS_ENABLED, ACCOUNTS_SOON, ACCOUNTS_SOON_BODY } from '../sync/availability';
+import { ACCOUNTS_ENABLED } from '../sync/availability';
 import { ask, tell } from '../ui/dialog';
 import { applyReminders, ensurePermission, loadPrefs, savePrefs } from '../notify/schedule';
-import { syncSummary } from '../sync/sync';
 import { useTheme } from '../theme/theme';
-import { ON_DEVICE } from '../ui/copy';
-import { radius } from '../theme/tokens';
-import {
-  Badge,
-  Card,
-  Disclose,
-  Dot,
-  Field,
-  Press,
-  PrimaryButton,
-  Row,
-  Segmented,
-  Toggle,
-  TextButton,
-  Txt,
-} from '../ui/primitives';
+import { DEVICE, ON_DEVICE } from '../ui/copy';
+import { TOUCH } from '../theme/tokens';
+import { DayPicker } from '../ui/DayPicker';
+import { DaysOffPicker } from '../ui/DaysOff';
+import { DEV_TOOLS } from '../ui/dev';
+import { Chevron } from '../ui/icons';
+import { Field, Press, PrimaryButton, Row, Segmented, TextButton, Toggle, Txt } from '../ui/primitives';
 import { Screen, Sheet, TitleBar } from '../ui/shell';
+import { Bento, useGrid, useGridPage } from '../ui/bento';
+import { Unfold } from '../ui/swap';
+
+type Open = 'capacity' | 'exam' | 'off' | 'theme' | null;
+
+/** One setting: its name, what it does, and either a switch or its value to press. */
+function Group({ title, children }: { title: string; children: React.ReactNode }) {
+  const grid = useGrid().columns > 1;
+  return (
+    <View>
+      <Txt v="section" accessibilityRole="header" style={{ marginTop: grid ? 0 : 32, marginBottom: 2 }}>
+        {title}
+      </Txt>
+      {children}
+    </View>
+  );
+}
+
+function Setting({ title, about, value, act, onPress, control, children }: {
+  title: string;
+  about: string;
+  value?: string;
+  /** The value is something to do, not how it is set. */
+  act?: boolean;
+  onPress?: () => void;
+  control?: React.ReactNode;
+  children?: React.ReactNode;
+}) {
+  const t = useTheme();
+  return (
+    <View style={{ paddingVertical: 10 }}>
+      <Row gap={16} style={{ minHeight: 52 }}>
+        <View style={{ flex: 1 }}>
+          <Txt v="rowTitle">{title}</Txt>
+          <Txt v="small" c={t.c.mut}>
+            {about}
+          </Txt>
+        </View>
+        {control ?? (value ? (
+          act ? (
+            <TextButton label={value} color={t.c.tx} onPress={onPress} style={{ minWidth: TOUCH, alignItems: 'flex-end' }} />
+          ) : (
+            <Press onPress={onPress} accessibilityLabel={`${title}: ${value}`} accessibilityState={{ expanded: !!children }} style={{ minWidth: TOUCH, maxWidth: '60%', minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}>
+              <Txt v="secondary" c={t.c.mut} style={{ flexShrink: 1, textAlign: 'right' }}>
+                {value}
+              </Txt>
+              <Chevron open={!!children} color={t.c.mut} />
+            </Press>
+          )
+        ) : null)}
+      </Row>
+      <Unfold style={{ paddingTop: 10, paddingBottom: 6 }}>{children}</Unfold>
+    </View>
+  );
+}
 
 export function SettingsScreen() {
   const t = useTheme();
+  const grid = useGridPage();
   const nav = useNav();
   const store = useStore();
   const auth = useAuth();
   const { settings } = store.doc;
+  const off = comingOff(settings.days_off, store.day);
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
-  const [pickingDate, setPickingDate] = useState(false);
+  const [open, setOpen] = useState<Open>(null);
+  const toggle = (k: Open) => () => setOpen((o) => (o === k ? null : k));
   const [reminders, setReminders] = useState(DEFAULT_REMINDERS);
+  const [loaded, setLoaded] = useState(false);
   const [reminderNote, setReminderNote] = useState<string | null>(null);
 
   useEffect(() => {
-    loadPrefs().then(setReminders);
+    loadPrefs().then((prefs) => {
+      setReminders(prefs);
+      setLoaded(true);
+    });
   }, []);
 
   /**
@@ -80,13 +132,12 @@ export function SettingsScreen() {
 
   const setReminderTime = (time: string) => void applyPrefs({ ...reminders, time });
 
-  const initials = auth.email ? auth.email.slice(0, 2).toUpperCase() : '—';
   const syncedAt = auth.sync.at ? relativeMinutes(auth.sync.at) : null;
 
   const exportAll = async () => {
     const json = store.exportJson();
     try {
-      await Share.share({ message: json, title: 'Interval — everything, as JSON' });
+      await Share.share({ message: json, title: 'Interval export' });
     } catch {
       // The user dismissed the share sheet; nothing was exported and that is fine.
     }
@@ -96,138 +147,38 @@ export function SettingsScreen() {
     if (await ask(title, body, label)) action();
   };
 
+  const account = !auth.signedIn
+    ? `Not signed in. Saved ${ON_DEVICE}`
+    : auth.sync.error
+      ? `${auth.sync.error} Everything is safe ${ON_DEVICE}.`
+      : auth.sync.status === 'syncing'
+        ? 'Saving a copy to your account'
+        : `${auth.email ?? 'Signed in'}. Saved ${syncedAt ?? 'just now'}`;
+
   return (
-    <Screen>
+    <Screen style={grid}>
       <TitleBar title="Settings" onBack={nav.back} />
+      <Bento bare per={2} style={grid ? { marginTop: 22 } : null}>
+        <Group title="Studying">
+        <Setting title="Topics a day" about="Homework is extra" value={String(settings.daily_capacity)} onPress={toggle('capacity')}>
+          {open === 'capacity' ? (
+            <Segmented
+              value={String(settings.daily_capacity)}
+              onChange={(v) => store.updateSettings({ daily_capacity: Number(v) })}
+              options={[4, 6, 8, 12].map((n) => ({ key: String(n), label: String(n) }))}
+            />
+          ) : null}
+        </Setting>
 
-      {/* --------------------------------------------------------- account */}
-      <Card style={{ marginTop: 18 }}>
-        <Row gap={13}>
-          <View
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: radius.pill,
-              backgroundColor: t.c.accT,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Txt c={t.c.acc} style={{ fontWeight: '600', fontSize: 15 }}>
-              {initials}
-            </Txt>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Txt v="rowTitle" numberOfLines={1}>
-              {!ACCOUNTS_ENABLED ? ACCOUNTS_SOON : (auth.email ?? 'No account yet')}
-            </Txt>
-            <Txt v="secondary" c={t.c.fnt} style={{ marginTop: 2 }}>
-              {!ACCOUNTS_ENABLED
-                ? 'Everything works without one'
-                : auth.signedIn
-                  ? 'Signed in · free plan'
-                  : 'Everything works offline without one'}
-            </Txt>
-          </View>
-          {/*
-            Only shown signed out, where it is the way into the sign-in flow.
-            Signed in there is nothing behind it that is not already on this
-            screen — sign out and delete are both below.
-          */}
-          {!ACCOUNTS_ENABLED ? (
-            <Badge text="Soon" fg={t.c.amb} bg={t.c.ambT} />
-          ) : auth.signedIn ? null : (
-            <Press onPress={() => nav.go({ name: 'account', from: 'settings', step: 'welcome' })}>
-              <Txt v="body" c={t.c.acc} style={{ fontWeight: '500', fontSize: 14 }}>
-                Sign in
-              </Txt>
-            </Press>
-          )}
-        </Row>
-
-        <Row gap={9} style={{ marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: t.c.line }}>
-          <Dot color={auth.signedIn ? (auth.sync.status === 'error' ? t.c.red : t.c.grn) : t.c.fnt} size={7} />
-          <Txt style={{ flex: 1, fontSize: 14 }}>
-            {!auth.configured
-              ? 'Not syncing'
-              : auth.sync.status === 'syncing'
-                ? 'Syncing…'
-                : auth.sync.status === 'error'
-                  ? 'Sync failed'
-                  : auth.signedIn
-                    ? 'Synced'
-                    : 'Not syncing'}
-          </Txt>
-          <Txt v="secondary" c={t.c.fnt}>
-            {auth.signedIn ? (syncedAt ?? 'just now') : 'Local only'}
-          </Txt>
-        </Row>
-        <Txt v="secondary" c={auth.sync.error ? t.c.red : t.c.fnt} style={{ marginTop: 8, lineHeight: 19 }}>
-          {!ACCOUNTS_ENABLED
-            ? ACCOUNTS_SOON_BODY
-            : auth.sync.error
-              ? // A failure the user can act on beats a status word they cannot.
-                `${auth.sync.error} — everything is still safe ${ON_DEVICE}, and syncing resumes on its own.`
-              : auth.signedIn
-                ? syncSummary(store.doc)
-                : `Ratings are held ${ON_DEVICE}. Export from below if you want a copy.`}
-        </Txt>
-        {auth.sync.error ? (
-          <PrimaryButton
-            label="Try again"
-            tone="surface"
-            style={{ marginTop: 12, minHeight: 44 }}
-            onPress={() => void auth.syncNow()}
-          />
-        ) : null}
-      </Card>
-
-      {/* -------------------------------------------------------- capacity */}
-      <Card style={{ marginTop: 16 }}>
-        <Row align="baseline" style={{ justifyContent: 'space-between' }}>
-          <Txt v="rowTitle">Daily capacity</Txt>
-          <Txt v="rowTitle" c={t.c.acc}>
-            {settings.daily_capacity} things
-          </Txt>
-        </Row>
-        <Txt v="secondary" c={t.c.fnt} style={{ marginTop: 4, lineHeight: 19 }}>
-          Set in things due, never in minutes.
-        </Txt>
-        <View style={{ marginTop: 14 }}>
-          <Segmented
-            value={String(settings.daily_capacity)}
-            onChange={(v) => store.updateSettings({ daily_capacity: Number(v) })}
-            options={[4, 6, 8, 12].map((n) => ({ key: String(n), label: String(n) }))}
-          />
-        </View>
-      </Card>
-
-      {/* ----------------------------------------------------------- rows */}
-      <Card padding={0} style={{ marginTop: 16, paddingHorizontal: 18 }}>
-        <View style={{ paddingVertical: 15 }}>
-          <Row align="baseline" gap={10}>
-            <Txt style={{ flex: 1 }}>Exam date</Txt>
-            <Press onPress={() => setPickingDate((v) => !v)}>
-              <Txt c={t.c.acc}>{settings.exam_date ? formatWithYear(settings.exam_date) : 'Not set'}</Txt>
-            </Press>
-          </Row>
-          <Txt v="secondary" c={t.c.fnt} style={{ marginTop: 2 }}>
-            What the schedule works backwards from
-          </Txt>
-          {pickingDate ? (
-            <Disclose style={{ marginTop: 10 }}>
-              <DateTimePicker
-                value={settings.exam_date ? parseDay(settings.exam_date) : new Date()}
-                mode="date"
-                display={Platform.OS === 'ios' ? 'inline' : 'default'}
-                themeVariant={t.dark ? 'dark' : 'light'}
-                onChange={(event, date) => {
-                  if (Platform.OS !== 'ios') setPickingDate(false);
-                  // Android fires this on cancel as well, carrying the current
-                  // value — committing it would set an exam date nobody chose,
-                  // which silently switches every topic to timed conditions.
-                  if (event.type !== 'set' || !date) return;
-                  store.updateSettings({ exam_date: toDay(date) });
+        <Setting title="Exam date" about="For subjects without their own" value={settings.exam_date ? formatWithYear(settings.exam_date) : 'Not set'} onPress={toggle('exam')}>
+          {open === 'exam' ? (
+            <>
+              <DayPicker
+                value={settings.exam_date}
+                min={store.day}
+                onChange={(exam_date) => {
+                  store.updateSettings({ exam_date });
+                  setOpen(null);
                 }}
               />
               {settings.exam_date ? (
@@ -235,33 +186,53 @@ export function SettingsScreen() {
                   label="Clear the date"
                   onPress={() => {
                     store.updateSettings({ exam_date: null });
-                    setPickingDate(false);
+                    setOpen(null);
                   }}
                 />
               ) : null}
-            </Disclose>
-          ) : null}
-        </View>
-
-        {/*
-          A schedule that rebuilds itself every morning is no use if nothing
-          tells you it has. The times offered are the ones a school day has
-          room in — before it, after it, and the evening.
-        */}
-        <View style={{ paddingVertical: 15, borderTopWidth: 1, borderTopColor: t.c.line }}>
-          <Row gap={10}>
-            <View style={{ flex: 1 }}>
-              <Txt>Daily reminder</Txt>
-              <Txt v="secondary" c={t.c.fnt} style={{ marginTop: 2 }}>
-                {reminders.enabled
-                  ? `At ${timeLabel(reminders.time)}, only on days with something due`
-                  : 'Nothing will interrupt you'}
+              <Txt v="label" style={{ marginTop: 10, marginBottom: 8 }}>
+                Exam-like practice starts
               </Txt>
-            </View>
-            <Toggle value={reminders.enabled} onChange={toggleReminders} />
-          </Row>
+              <Segmented
+                value={String(settings.pre_deadline_days)}
+                onChange={(v) => store.updateSettings({ pre_deadline_days: Number(v) })}
+                options={[7, 14, 21, 30].map((n) => ({ key: String(n), label: String(n) }))}
+              />
+              <Txt v="small" c={t.c.mut} style={{ marginTop: 6 }}>
+                Days before the exam
+              </Txt>
+            </>
+          ) : null}
+        </Setting>
+
+        <Setting
+          title="Days off"
+          about="Reviews are planned around them"
+          // On a narrow phone the value takes two lines, and a date is never split over them.
+          value={!off.length ? 'None' : off.length > 1 ? `${off.length} planned` : off[0].from > store.day ? formatShort(off[0].from) : 'Now'}
+          onPress={toggle('off')}
+        >
+          {open === 'off' ? <DaysOffPicker value={settings.days_off} day={store.day} onChange={(days_off) => store.updateSettings({ days_off })} /> : null}
+        </Setting>
+
+        <Setting
+          title="Claude and memory estimate"
+          about="Get questions from Claude while you practise, and see how much you probably remember"
+          control={<Toggle label="Claude and memory estimate" value={settings.claude_questions} onChange={(claude_questions) => store.updateSettings({ claude_questions })} />}
+        />
+
+        </Group>
+
+        <Group title="The app">
+        <Setting
+          // Reading the saved setting is not a change, so the row starts afresh instead of moving.
+          key={String(loaded)}
+          title="Daily reminder"
+          about={reminders.enabled ? `At ${timeLabel(reminders.time)}, only when there is something to do` : (reminderNote ?? 'Only when there is something to do')}
+          control={<Toggle label="Daily reminder" value={reminders.enabled} onChange={toggleReminders} />}
+        >
           {reminders.enabled ? (
-            <Disclose style={{ marginTop: 12 }}>
+            <>
               <Segmented
                 value={reminders.time}
                 onChange={(time) => setReminderTime(time)}
@@ -269,139 +240,126 @@ export function SettingsScreen() {
                   { key: '07:00', label: '7 am' },
                   { key: '08:00', label: '8 am' },
                   { key: '16:00', label: '4 pm' },
-                  { key: '19:30', label: '7:30 pm' },
+                  { key: '19:30', label: '7:30' },
                 ]}
               />
-              {reminderNote ? (
-                <Txt v="secondary" c={t.c.fnt} style={{ marginTop: 8, lineHeight: 19 }}>
-                  {reminderNote}
-                </Txt>
-              ) : null}
-            </Disclose>
+              {/* Known a moment after the switch, once the week has been counted. */}
+              <Unfold style={{ paddingTop: 8 }}>
+                {reminderNote ? (
+                  <Txt v="small" c={t.c.mut}>
+                    {reminderNote}
+                  </Txt>
+                ) : null}
+              </Unfold>
+            </>
           ) : null}
-        </View>
+        </Setting>
 
-        <View style={{ paddingVertical: 15, borderTopWidth: 1, borderTopColor: t.c.line }}>
-          <Row align="baseline" gap={10}>
-            <Txt style={{ flex: 1 }}>Pre-deadline window</Txt>
-            <Txt v="secondary" c={t.c.fnt}>
-              {settings.pre_deadline_days} days
-            </Txt>
-          </Row>
-          <Txt v="secondary" c={t.c.fnt} style={{ marginTop: 2 }}>
-            Timed exam conditions inside this
-          </Txt>
-          <View style={{ marginTop: 10 }}>
-            <Segmented
-              value={String(settings.pre_deadline_days)}
-              onChange={(v) => store.updateSettings({ pre_deadline_days: Number(v) })}
-              options={[7, 14, 21, 30].map((n) => ({ key: String(n), label: `${n}d` }))}
-            />
-          </View>
-        </View>
-
-        <View style={{ paddingVertical: 15, borderTopWidth: 1, borderTopColor: t.c.line }}>
-          <Row align="baseline" gap={10}>
-            <Txt style={{ flex: 1 }}>Theme</Txt>
-            <Txt v="secondary" c={t.c.fnt}>
-              {settings.theme === 'system' ? `Following the system — ${t.dark ? 'dark' : 'light'}` : 'Set by you'}
-            </Txt>
-          </Row>
-          <View style={{ marginTop: 10 }}>
+        <Setting
+          title="Appearance"
+          about={settings.theme === 'system' ? `Follows your ${DEVICE}` : 'Set by you'}
+          value={{ system: 'Automatic', light: 'Light', dark: 'Dark' }[settings.theme]}
+          onPress={toggle('theme')}
+        >
+          {open === 'theme' ? (
             <Segmented
               value={settings.theme}
               onChange={(v) => store.updateSettings({ theme: v as ThemeChoice })}
               options={[
-                { key: 'system', label: 'System' },
+                { key: 'system', label: 'Automatic' },
                 { key: 'light', label: 'Light' },
                 { key: 'dark', label: 'Dark' },
               ]}
             />
-          </View>
-        </View>
+          ) : null}
+        </Setting>
 
-        <Press scale={1} onPress={exportAll} style={{ paddingVertical: 15, borderTopWidth: 1, borderTopColor: t.c.line, flexDirection: 'row', alignItems: 'center' }}>
-          <Txt style={{ flex: 1 }}>Export everything</Txt>
-          <Txt c={t.c.fnt}>JSON</Txt>
-        </Press>
+        <Setting act title="Tour of the app" about="What each page is for" value="Show me" onPress={() => nav.look(0)} />
 
-        <Press scale={1} onPress={() => setImportOpen(true)} style={{ paddingVertical: 15, borderTopWidth: 1, borderTopColor: t.c.line, flexDirection: 'row', alignItems: 'center' }}>
-          <Txt style={{ flex: 1 }}>Import</Txt>
-          <Txt c={t.c.fnt}>From JSON</Txt>
-        </Press>
-      </Card>
+        <Setting act title="Example day" about="How your answers decide when a topic is back" value="Show me" onPress={() => nav.go({ name: 'tour', step: 1 })} />
 
-      {/* --------------------------------------------------------- danger */}
-      <Card padding={0} style={{ marginTop: 16, paddingHorizontal: 18 }}>
-        {/*
-          With accounts off there is no session to end and nothing on a server
-          to delete, so two permanently greyed-out rows would only be noise.
-          Erase, below, is the one that still means something.
-        */}
+        </Group>
+
+        <Group title={ACCOUNTS_ENABLED ? 'Account and data' : 'Data'}>
         {ACCOUNTS_ENABLED ? (
-          <>
-        <Press
-          scale={1}
-          disabled={!auth.signedIn}
-          onPress={() => auth.signOut()}
-          style={{ paddingVertical: 15, flexDirection: 'row', alignItems: 'center', opacity: auth.signedIn ? 1 : 0.5 }}
-        >
-          <Txt style={{ flex: 1 }}>Sign out</Txt>
-          <Txt v="secondary" c={t.c.fnt}>
-            {`Schedule stays ${ON_DEVICE}`}
-          </Txt>
-        </Press>
-
-        <Press
-          scale={1}
-          disabled={!auth.signedIn}
-          onPress={() =>
-            confirm(
-              'Delete account',
-              `Removes the copy on the server within 30 days. What is ${ON_DEVICE} stays until you erase it.`,
-              'Delete',
-              () => {
-                auth.deleteAccount().catch((e) => tell('Could not delete the account', String(e.message ?? e)));
-              },
-            )
-          }
-          style={{ paddingVertical: 15, borderTopWidth: 1, borderTopColor: t.c.line, opacity: auth.signedIn ? 1 : 0.5 }}
-        >
-          <Txt c={t.c.red}>Delete account</Txt>
-          <Txt v="secondary" c={t.c.fnt} style={{ marginTop: 3, lineHeight: 19 }}>
-            Removes the copy on the server within 30 days. Export first if you want to keep it.
-          </Txt>
-        </Press>
-          </>
+          <Setting
+            act
+            title="Account"
+            about={account}
+            value={!auth.signedIn ? 'Sign in' : auth.sync.error ? 'Try again' : 'Sign out'}
+            onPress={() => {
+              if (!auth.signedIn) nav.go({ name: 'account', from: 'settings', step: 'welcome' });
+              else if (auth.sync.error) void auth.syncNow();
+              else void auth.signOut();
+            }}
+          />
         ) : null}
 
-        <Press
-          scale={1}
-          onPress={() =>
-            confirm(
-              'Erase everything',
-              `Every skill, topic and rating ${ON_DEVICE}. This one cannot be undone.`,
-              'Erase',
-              () => void store.eraseEverything(),
-            )
+        <Setting
+          title="Your data"
+          about="Keep a copy, or bring one back"
+          control={
+            <Row gap={18}>
+              <TextButton label="Export" color={t.c.tx} onPress={exportAll} />
+              <TextButton label="Import" color={t.c.tx} onPress={() => setImportOpen(true)} />
+            </Row>
           }
-          style={{ paddingVertical: 15, borderTopWidth: 1, borderTopColor: t.c.line }}
-        >
-          <Txt c={t.c.red}>Erase everything</Txt>
-          <Txt v="secondary" c={t.c.fnt} style={{ marginTop: 3, lineHeight: 19 }}>
-            Archived work lives in Skills. This is the only permanent one.
-          </Txt>
-        </Press>
-      </Card>
+        />
 
-      <Txt v="secondary" c={t.c.fnt} style={{ marginTop: 16, textAlign: 'center' }}>
-        Interval · works offline · {auth.signedIn ? 'synced' : 'no account'}
-      </Txt>
+        </Group>
+
+        {DEV_TOOLS ? (
+          <Group title="For testing">
+            <Setting
+              act
+              title="Today"
+              about="Makes everything you did today still to do"
+              value="Reset the day"
+              onPress={() => {
+                store.resetDay();
+                nav.go({ name: 'today' });
+              }}
+            />
+            <Setting
+              act
+              title="First run"
+              about="The example, setup and tour, as for someone new. Keeps what you have"
+              value="Show it"
+              onPress={() => {
+                store.updateSettings({ onboarded: false });
+                nav.go({ name: 'tour', step: 1 });
+              }}
+            />
+          </Group>
+        ) : null}
+      </Bento>
+
+      <Row gap={24} style={{ marginTop: 14, flexWrap: 'wrap' }}>
+        {ACCOUNTS_ENABLED && auth.signedIn ? (
+          <>
+            {auth.sync.error ? <TextButton label="Sign out" onPress={() => void auth.signOut()} /> : null}
+            <TextButton
+              label="Delete account"
+              onPress={() =>
+                confirm('Delete account', `Removes the copy on the server within 30 days. What is ${ON_DEVICE} stays until you erase it.`, 'Delete', () => {
+                  auth.deleteAccount().catch((e) => tell('Could not delete the account', String(e.message ?? e)));
+                })
+              }
+            />
+          </>
+        ) : null}
+        <TextButton
+          label="Erase everything"
+          onPress={() =>
+            confirm('Erase everything', `Every subject, topic and rating ${ON_DEVICE}. This cannot be undone.`, 'Erase', () => void store.eraseEverything())
+          }
+        />
+      </Row>
 
       <Sheet open={importOpen} onClose={() => setImportOpen(false)}>
         <Txt v="sheetTitle">Import</Txt>
-        <Txt v="secondary" c={t.c.fnt} style={{ marginTop: 4, lineHeight: 19 }}>
-          {`Paste an export. It replaces what is ${ON_DEVICE} — export first if you want to keep it.`}
+        <Txt v="secondary" c={t.c.mut} style={{ marginTop: 4 }}>
+          {`Paste an export here. It replaces what is ${ON_DEVICE}, so export that first if you want to keep it.`}
         </Txt>
         <View style={{ marginTop: 16 }}>
           <Field value={importText} onChangeText={setImportText} placeholder='{"skills":[…]}' autoCapitalize="none" />
@@ -416,7 +374,7 @@ export function SettingsScreen() {
               setImportText('');
               setImportOpen(false);
             } catch {
-              tell('That is not a valid export', 'The file should be the JSON produced by Export everything.');
+              tell('That is not a valid export', 'The file should be the JSON that Export gives you.');
             }
           }}
         />

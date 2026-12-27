@@ -6,12 +6,12 @@ offline-first, with Supabase as a backup and merge target rather than a gate.
 ```bash
 npm install
 npm start          # then i / a / w
-npm test           # 216 tests — engine, analytics, sync, nav, persistence, reminders
+npm test           # 260 tests — engine, analytics, sync, nav, persistence, reminders
 npm run typecheck
 ```
 
 Nothing here needs an account or a network connection. `npm start` on a clean
-install lands on onboarding and writes nothing until you act.
+install lands on a short example day, then onboarding, then a walk around the pages, and writes nothing until you act.
 
 ## What is where
 
@@ -23,84 +23,90 @@ src/engine/     the scheduler — pure TypeScript, no React, no I/O
   bands.ts        proficiency bands read off the current interval
   recall.ts       chart geometry — the sawtooth and the onboarding curves
   plan.ts         the day: ranking, capacity, backlog, interleaving, agenda
-  analytics.ts    Progress: estimated recall, the two futures, workload, streaks
+  arrange.ts      where reviews really land: before exams, around days off, after time away
+  daysOff.ts      adding, joining and removing days off
+  analytics.ts    days studied, estimated recall, the two futures
+  proficiency.ts  proficiency per topic and subject, and what keeps slipping
+  grade.ts        what an exam might give, out of 10
+  sky.ts          where each star of the memory sky is, and its weeks ahead
 src/store/      local-first persistence (SQLite on device, JSON elsewhere)
 src/sync/       sync rules, engine and transport; Supabase client and auth
 src/theme/      the handoff's tokens, and light/dark/system
 src/ui/         primitives, icons, charts, and the app shell
-src/screens/    Today, Log, Upcoming, Progress, Skills, Settings, Onboarding, Account
+src/screens/    Today, Session, Plan, Subjects, Progress, Sky, Add, Settings, Tour, Onboarding, Account
+                (Upcoming is from the earlier design; nothing opens it)
 supabase/       migrations (schema, RLS, sync_push, account deletion) and verify/
 ```
 
 The engine has no React in it, which is what lets the rating buttons state
 their consequence honestly: `previewRatings` and the commit path call the same
 `applyRating`, so the number on the button is the number the schedule keeps.
+`comesBackIn` then adds what `arrange` does to that date.
 
 ## Local first
 
-`src/store/store.tsx` holds the whole document in memory and writes through to
-persistence on every mutation. The phone is the source of truth:
+The phone is the source of truth. The whole document is in memory and saved behind
+every edit. `src/store/`, from the inside out:
 
-- **On device** — `expo-sqlite`, one table per collection, mirroring the
-  Supabase schema minus `user_id`.
-- **Web preview and fallback** — one JSON document in AsyncStorage, same
-  interface. `expo-sqlite` on the web needs a wasm build and cross-origin
-  isolation, neither of which a preview should require.
+- **`actions.ts`** — everything that can be done, each a plain function from one
+  document to the next. No saving, no React.
+- **`change.ts`** — what is saved is the difference between the two, never a list written
+  by hand. So nothing on screen can be left out of a save, and one action is one change.
+- **`keeper.ts`** — holds the document and saves it, one write at a time. A write that
+  fails is kept and tried again, and the screen says so meanwhile.
+- **`phoneDisk.ts`** — `expo-sqlite`. Every row is one JSON text under its collection and
+  id, as on the server, so a new field needs no new column. A change is one transaction.
+- **`browserDisk.ts`** — one JSON text in AsyncStorage: the web, and a phone whose
+  database will not open. That work moves into the database the next time it does.
+  A write goes on top of what is saved now, so two browser tabs keep each other's work.
+- **`store.tsx`** — ties the keeper to React and works out the plan for the screens.
+
+Everything earlier builds saved is read and carried over. The old copy is removed only
+once the new one is written (browser), or left in the file until "Erase" (phone).
 
 Every row carries `updated_at`, because the sync rule shown in the UI is
 *merges by timestamp, latest wins*, applied per row rather than per document.
 Two devices that were both offline keep everything either of them did.
 
-## Upcoming and Progress
+## The screens
 
-**Upcoming** opens on a strip of the next fourteen days — scheduled reviews,
-projected ones stacked above in a lighter step, and the daily capacity as a
-line — so a heavy day shows before it arrives. Below it, the agenda changes
-shape with the window: named reviews per day, grouped by skill, for two
-weeks; per week for three months; counted per skill for a year or five, on
-one scale so months compare honestly. Overdue work gets its own card, and
-everything projected after it starts from today. Projections can be hidden.
+**Today** shows the day as one drop: the big one to start, the rest hanging from
+it. When it has run out the page says so and lists when each thing returns.
 
-**Progress** estimates how much is sticking. Nothing is measured — the app
-never quizzes — so it reads recall off the forgetting curve the schedule is
-built on: each gap is chosen to land at about 90% recall, so a topic's gap
-sets how fast it fades (`src/engine/analytics.ts`). From that it shows recall
-today; two futures, keeping up with reviews or stopping today; proficiency
-bands now and at a chosen horizon; what keeping up costs per week; activity,
-ratings and streaks; and the few topics most worth a look. The "keep up"
-future runs the real rating function, so it cannot disagree with the buttons.
+**Session** goes through the day one drop at a time, swollen to fill the top of
+the screen. Rating it brings the next one. The drops are drawn by
+`src/ui/metaball.ts` (the maths) and `src/ui/drops.tsx`; Today and Session hand
+them to each other, so one screen grows out of the other. Every other movement
+uses `src/ui/motion.ts`, with the outlines in the `*Shape.ts` files beside it. Page changes are in
+`src/nav/Pages.tsx`, the + that flies to Add in `src/ui/plusFlight.tsx`, and
+what opens inside a page in `src/ui/swap.tsx`. A third miss in a row asks which part goes wrong. On the
+web, `1`–`4` rate in the order of the beads and `Esc` leaves.
 
-Chart colours live in `src/theme/viz.ts`, each set validated for contrast and
-colour-blind separation against both themes' surfaces.
+**Plan** lists the next two weeks by day, free days left out, only dates that
+are already set (`comingDays` in `src/engine/session.ts`). When more is due than
+the day holds, one button moves what can wait.
 
-## The rest of APP.md
+**Subjects** shows each subject as a circle, bigger the more topics it has. It
+opens to its topics by how well they hold: Shaky, Getting there or Strong, the
+five bands read as three (`strengthOf`). It can be edited, paused, archived or deleted.
 
-**Today** can be stepped to any day. A past day takes ratings, recorded against
-that date with a warning saying so; a future day is a read-only preview. Cards
-with a cue and answer hide the answer until revealed. After a rating, a short
-card names the result and the next thing due — or, after a third miss in a
-row, asks which part is actually failing and saves it as the sub-skill. A skill
-whose target date has passed stops scheduling and gets a card saying what the
-season amounted to, with "Keep practising" to bring it back. The day copies as
-plain text (web) or goes to the share sheet. On the web, `1`–`4` rate the open
-card in the order of its rows (Failed, Hard, OK, Easy) and `Esc` closes it.
+**Progress** opens from Subjects: proficiency per subject, topics that keep
+slipping, and the days studied. It is only for looking.
 
-**Log** takes one topic or a pasted list. The list parser
-(`src/engine/intake.ts`) strips `1.`, `2)`, `1.1`, `a)`, `(iv)` and bullets but
-leaves a bare leading number, since "3 sets of reps" is a title. Language and
-memorization topics take a cue and answer; memorization will not schedule a
-new fact without an encoding, and so is not offered the paste mode. Logging
-something that is not yet due is blocked, with "Log it anyway" to override.
+**Add** saves each topic or homework as it is entered. Something added by
+mistake can be removed until it has been rated (`withoutEntry`).
 
-**Skills** can be edited (name, level, target date — a new date starts a new
-season and clears a pause), paused and resumed. New skills, here and in
-onboarding, take an optional level, target date and the forgetting-rate
-diagnostic, whose factor scales every interval for that skill. Topics open to
-an editor with archive; archived topics collect under their skill. Confusable
-pairs are held apart while either is shaky and then scheduled together as a
-discrimination drill. Older saved data and synced rows from older builds get
-the new fields filled with defaults on read (`withDefaults` in
-`src/store/format.ts`).
+**Setup** is two steps: subjects, then what has been covered. Those topics count
+as studied earlier, so the first few come up the same day (`coveredEarlier`).
+
+## Rules behind the screens
+
+The list parser (`src/engine/intake.ts`) strips `1.`, `2)`, `1.1`, `a)`, `(iv)`
+and bullets but leaves a bare leading number, since "3 sets of reps" is a title.
+A new fact in a memorization subject needs a hook before it is scheduled, except
+in setup. A subject whose exam date has passed stops scheduling until "Keep
+practising". Topics marked easy to mix up are held on different days while
+either is shaky, then practised together.
 
 ## How sync works
 
@@ -252,10 +258,8 @@ edit:
 
 Other calls made while building:
 
-- **Delete is archive.** The skill overflow menu archives rather than deletes,
-  because the screen's own footer promises archived work is kept. Archived
-  skills collect behind a disclosure with a Restore action. Erase everything, in
-  Settings, stays the only permanent one.
+- **Delete offers Archive first.** Deleting a subject says how many topics and
+  ratings go with it. Archived subjects can be restored from the Subjects page.
 - **The header is hidden on onboarding and the account flow.** The prototype
   leaves it up, which puts a second logo above the gate's centred one.
 - **Two extra columns.** `topics.format_rung` (which rung of the practice-format
@@ -271,7 +275,7 @@ Other calls made while building:
 ## What running it on a device changed
 
 The browser preview cannot reach any of these — it has no hardware back button
-and it uses the JSON store rather than SQLite. All three were found by building
+and it uses the browser's store rather than SQLite. All three were found by building
 to an Android emulator and driving the app.
 
 - **The system back button quit the app.** The router never handled
@@ -282,12 +286,11 @@ to an Android emulator and driving the app.
   into three writes that the caller does not await; each opened its own
   `withTransactionAsync` on the same connection, and the overlap failed with
   *cannot rollback - no transaction is active* — losing the log entry. Writes
-  are now serialised through one queue and use
-  `withExclusiveTransactionAsync` (`src/store/sqlite.ts`).
-- **The header logo rendered blank and pushed the layout.** The mark is a square
-  icon cropped to its middle band; in flow, Android sized the row to the full
-  image and clipped it to nothing. The image is now out of flow
-  (`src/ui/shell.tsx`).
+  are now one at a time, and all of an action is one
+  `withExclusiveTransactionAsync` (`src/store/phoneDisk.ts`).
+- **The header logo rendered blank and pushed the layout.** Android sized the
+  row to the full image and clipped it to nothing. The mark is now drawn, not an
+  image (`src/ui/logo.tsx`).
 - **The verification code appeared to do nothing.** The number pad covers the
   Verify button, so typing all six digits left a full-looking form and no
   visible way to submit it. Six digits is the whole form, so the sixth one now
@@ -301,6 +304,54 @@ instead:
 ```bash
 adb shell uiautomator dump /sdcard/ui.xml   # then match text -> bounds -> tap
 ```
+
+## One button a day
+
+Today shows how many things there are and a Start button. The person never picks
+from a list; the cards are still there behind "See what's in it", and on past and
+future days.
+
+- **The session** (`src/screens/Session.tsx`) shows one thing, takes a rating, and
+  moves on. The order is `buildPlan`'s, decided in `src/engine/session.ts`.
+- **A day ends.** Topics already rated use up the day's capacity, so the backlog
+  no longer refills the set as it is cleared. "Do one more" is there for anyone
+  who asks.
+- **Saved dates and shown dates.** `topic.due_on` is saved as the ratings gave it.
+  `arrange` (`src/engine/arrange.ts`) works out a copy for the screens, fresh each time, so
+  moving an exam or taking a day off back undoes itself. `useStore().doc` is that copy.
+  Saving, undo, sync and export use the saved one (`store.current()`). Three things move a date:
+  - *Exam:* a topic that would land after the exam, and was not practised in the 14 days
+    before it, comes once more in the last 7 study days, or up to 14 days before when those
+    are full. What counts most goes first. What does not fit keeps its date.
+  - *Days off* (`settings.days_off`): a review goes to the emptiest day within 7 days before
+    or after. Nothing is due on a day off, and no reminder is sent.
+  - *Time away:* after 3 missed days, the day back holds 3 topics and the rest is spread over
+    the study days after it. The day back is read from the history, not saved.
+- **Homework** has a deadline and no memory curve. One piece a day, from three days
+  before it is due, ahead of the topics. It lives on the skill's record
+  (`skill.homework`) because `sync_push` refuses collections it does not know.
+  The cost: two devices editing homework in the same skill while offline keep only
+  the later edit.
+- **Reset the day** (Settings, For testing) makes everything done today still to do. It shows in
+  development and in a web build opened on this computer (`src/ui/dev.ts`), never in a release.
+- **Repair.** A topic failed twice running gets three steps back through the notes
+  instead of another cold attempt.
+- **Proficiency** is the longest gap a topic has earned, on a log scale, so it counts
+  only what has been practised. It never goes down: a topic that no longer holds that
+  long is marked as slipping (`src/engine/proficiency.ts`). Nothing is stored.
+- **Claude and memory estimate** is one option, off by default (Settings, stored as
+  `claude_questions`). It shows the estimate on Progress and in a topic, the forgetting
+  test in a subject, and the Claude button in practice. The button copies or shares a
+  prompt naming the topic, its skill, level and focus, and any topic mixed in. The app makes no request and
+  holds no key.
+- **Grade prediction** (`src/engine/grade.ts`, same option) is for each subject with an exam
+  ahead: the estimated recall on the day, times how the last three ratings went, times
+  the topic's share of the exam. It is a range, for keeping on and for stopping today, and stays
+  hidden until half of the exam has been practised. `topic.exam_weight` (0, 1 or 2, set in
+  the topic's sheet) is the share. The points for something forgotten, for each rating,
+  and the eight problems on an exam are guesses, not measured.
+- **Memory sky** (`src/engine/sky.ts`, same option) opens from Progress. A star's place comes
+  from its subject, order and id, never from memory, so it stays put.
 
 ## Reminders and feedback
 

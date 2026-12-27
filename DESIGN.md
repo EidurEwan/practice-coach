@@ -21,49 +21,49 @@ colors:
   steady-wash: "#e6f2ee"
 typography:
   display:
-    fontFamily: "\"Segoe UI Variable Display\", \"Segoe UI\", -apple-system, system-ui, sans-serif"
+    fontFamily: "Poppins, \"Segoe UI\", -apple-system, system-ui, sans-serif"
     fontSize: "1.75rem"
     fontWeight: 700
     lineHeight: 1.2
     letterSpacing: "-0.021em"
   title:
-    fontFamily: "\"Segoe UI Variable Display\", \"Segoe UI\", -apple-system, system-ui, sans-serif"
+    fontFamily: "Poppins, \"Segoe UI\", -apple-system, system-ui, sans-serif"
     fontSize: "1.3125rem"
     fontWeight: 600
     lineHeight: 1.28
     letterSpacing: "-0.017em"
   headline:
-    fontFamily: "\"Segoe UI Variable Text\", \"Segoe UI\", -apple-system, system-ui, sans-serif"
+    fontFamily: "Poppins, \"Segoe UI\", -apple-system, system-ui, sans-serif"
     fontSize: "1.0625rem"
     fontWeight: 600
     lineHeight: 1.35
     letterSpacing: "-0.011em"
   body:
-    fontFamily: "\"Segoe UI Variable Text\", \"Segoe UI\", -apple-system, system-ui, sans-serif"
+    fontFamily: "Poppins, \"Segoe UI\", -apple-system, system-ui, sans-serif"
     fontSize: "0.9375rem"
     fontWeight: 400
     lineHeight: 1.6
     letterSpacing: "-0.003em"
   callout:
-    fontFamily: "\"Segoe UI Variable Text\", \"Segoe UI\", -apple-system, system-ui, sans-serif"
+    fontFamily: "Poppins, \"Segoe UI\", -apple-system, system-ui, sans-serif"
     fontSize: "0.875rem"
     fontWeight: 500
     lineHeight: 1.45
     letterSpacing: "normal"
   footnote:
-    fontFamily: "\"Segoe UI Variable Small\", \"Segoe UI\", -apple-system, system-ui, sans-serif"
+    fontFamily: "Poppins, \"Segoe UI\", -apple-system, system-ui, sans-serif"
     fontSize: "0.8125rem"
     fontWeight: 400
     lineHeight: 1.4
     letterSpacing: "normal"
   caption:
-    fontFamily: "\"Segoe UI Variable Small\", \"Segoe UI\", -apple-system, system-ui, sans-serif"
+    fontFamily: "Poppins, \"Segoe UI\", -apple-system, system-ui, sans-serif"
     fontSize: "0.75rem"
     fontWeight: 600
     lineHeight: 1.3
     letterSpacing: "normal"
   input:
-    fontFamily: "\"Segoe UI Variable Text\", \"Segoe UI\", -apple-system, system-ui, sans-serif"
+    fontFamily: "Poppins, \"Segoe UI\", -apple-system, system-ui, sans-serif"
     fontSize: "1rem"
     fontWeight: 400
     lineHeight: 1.5
@@ -99,6 +99,101 @@ components:
 ---
 
 # Design System: Practice Coach
+
+## The app in `mobile/` (current)
+
+This section describes the app. Where it disagrees with the rest of this file, it wins: the
+sections below describe the earlier look, which the website on `main` still uses.
+
+**The idea: the day is one drop that runs out.** The app picks. The big drop is what to do
+now, the smaller ones hanging from it are what is left, and when it has run out the day is
+finished. There is nothing to choose: the hanging drops have no names and cannot be pressed.
+
+- **Merging means belonging.** Drops are fused when they come back on the same day, sit in
+  the same group or are the same answer row, and apart when they do not. Never fuse things
+  for decoration. Size also says something: more topics, a longer wait, a topic that holds.
+- **One shape language.** Drops, the bottom bar and the add field all come from
+  `mobile/src/ui/metaball.ts`, as plain outlines with no blur filters. A drop stretches when
+  its words need more room; the words never shrink to fit it, except for one very long word.
+- **Motion is one drop becoming the next.** Today and practice draw the same drops, so
+  Start swells one, a rating floats it off, and undo brings it back. The same goes for
+  everything else: what is added falls from the button into its list, what is removed is
+  drawn into its neighbour, a subject's circle grows into its page, and the mark on a tab,
+  switch or choice stretches across to the new one. The bar's +
+  leaves the bar as a drop to become the + in Add's field, and comes back.
+- **The day ends by dividing.** After the last answer the drop shrinks to the first thing
+  that was done and goes on from one to the next, leaving each its own drop. The names
+  appear behind it (`mobile/src/ui/pourShape.ts`). It takes two to three seconds, and
+  everything can be pressed meanwhile.
+- **A finished day has one Undo, for all of it.** It stands at the right of the heading and
+  asks once ("Undo all 5?"). During practice, Undo takes back only the last answer.
+- **The drops on Today can be played with.** Pull one and it gives, those hanging from it
+  follow, and let go it swings back. A tap only nudges it. It does nothing else, so there is
+  still nothing to choose, and Start works throughout (`mobile/src/ui/sway.ts`). The tail
+  grows into the room the page has.
+- **A finished day is one stream of drops, not a list.** One for each thing done, joined to
+  the next and winding down the page, soonest back first, so it never looks like Subjects,
+  whose circles stand apart. Each is in its
+  subject's colour, with when it is back. The longer it stays away the bigger it is, so a
+  topic that is known well is seen to grow. The day's last drop divides into them. They
+  can be pulled about and pulled apart, which does nothing (`mobile/src/ui/pond.tsx`, `pondShape.ts`, `pourShape.ts`).
+- **Motion answers a tap or shows a change.** Nothing moves because a screen was opened,
+  with one exception: when the app is opened, the day's drops pour out of the big one, once.
+  Nothing moves by itself, and no tap waits for a movement. Small ones take `motion.blob`,
+  the day's drops and a subject's page `motion.swell`. With reduced motion things are
+  simply there. The shared parts are `useBlobs` and `useTween` in `mobile/src/ui/motion.ts`.
+- **Pages take over, they do not perform.** `motion.page`, never a blank frame: the tabs drift
+  the way the bar's highlight goes, Settings and what lies behind it come in from the right
+  and leave the same way, Add only fades so its field holds still for the +. Where a drop
+  runs from one page into the next, the pages swap at once. The rules are in
+  `mobile/src/nav/pageMoves.ts`. What opens inside a page makes room with `Unfold`.
+- **Time away costs nothing.** A day off is as calm as a finished day. After missed days Today
+  says "Welcome back" and holds three things. It never says how many days were missed or how
+  much is waiting. A moved date is explained in one line in the topic's sheet, nowhere else.
+- **Progress is a place to look, not a thing to do.** It is one tap behind Subjects, never
+  on Today. Proficiency is a long drop filling up in the subject's colour and never goes
+  down; slipping is said in a word. What is only estimated is called that, and is off
+  until asked for.
+- **The memory sky is the one page that is always night.** One star per topic, in its
+  subject's colour: brighter when better remembered, bigger when it lasts longer, a ring when
+  not practised. A line joins a subject, dots join two that are easy to mix up. Stars change
+  only when the weeks or the switch are moved, and never twinkle.
+- **One thing leads on every page.** The levels are in `type` in `mobile/src/theme/tokens.ts`,
+  each plainly apart from the next: the page (34, bold), a part of it (20), a row (16, medium),
+  what is said about a row (14 to 15, muted). On Today the topic in the drop is the biggest
+  thing and the count is only a `section`. On Plan today is larger than the days after it.
+  Where a part is about one number, that number is its `figure` (30), one for each part.
+- **Weight is for what is pressed often.** Ink and semibold for the next step, muted for
+  rare actions and for values. A label over a field is quieter than what is typed in it.
+- **A world behind the pages.** The ground is a pale blue, or near-black, with the subjects'
+  own colours in it as drops too big to fit, very pale. They flow on when another page is
+  opened and are still otherwise (`mobile/src/ui/backdrop.tsx`).
+- **Plan and Progress lie on panels,** one for each day or part, white (or raised in dark)
+  over the world behind. On a phone nothing else does: other lists lie straight on the page.
+- **On a big screen panels are one liquid grid.** Progress, a subject's levels and
+  Settings go two or three across, every row filled, and necks hold the panels together
+  (`mobile/src/ui/bento.tsx`). Plan does not: days are read in order, so they stay in one column. Today stays one drop however wide it is.
+- **Nothing else.** Drops are flat colour: no shine, glints or shadows. No borders or
+  dividers, but for the drops on Today and the subject circles: those have a 4.5px
+  outline in a light tint of their own colour, and what touches shares one line around the
+  whole. Only a sheet over the page has rules between its rows and casts a shadow.
+- **Colours meet slowly.** When two drops touch, one colour fades into the other over
+  `motion.blob`, and out again when they part (`useFades`).
+- **Colour means subject, and nothing else.** Six fixed colours (`HUES` in
+  `mobile/src/theme/tokens.ts`), the same in light and dark, dark enough for white text.
+  This deliberately replaces the old rule that a hue never sits behind text. A joint
+  between two subjects runs from one colour into the other, the only gradient there is.
+  Where they touch it goes on into the hanging drop, so it is never a line between two colours.
+- **Actions are ink.** Buttons and links are near-black (near-white in dark). There is no
+  accent colour, so a coloured thing is never a button by virtue of its colour.
+- **Ratings are four joined beads** that grow from Failed to Easy, each saying when the
+  topic comes back. They are not coloured by outcome, because no answer is a wrong one.
+- **Poppins** at a few sizes, in sentence case. Headlines say what is true: "Three things
+  left", "You're done for today".
+- **One bar at the bottom:** Today, Plan and Subjects, its end swelling into Add.
+- **Words:** say "subject" and "topic". Count things, never minutes. No streaks, points or
+  guilt. Reasons appear only behind "Why this?", in words and never as a formula.
+- **Targets** are at least 44px, and text is at least 4.4:1 on every ground.
 
 ## Overview
 
@@ -210,7 +305,7 @@ hierarchy.
 
 ## Typography
 
-**Font:** Segoe UI Variable (with Segoe UI, -apple-system, system-ui). One family
+**Font:** Poppins (with Segoe UI, -apple-system, system-ui behind it). One family
 throughout, across eight sizes. No serif, no monospace as costume.
 
 **Numerals:** tabular figures for dates, intervals, counts, and durations, so columns of
@@ -355,9 +450,12 @@ the system is square.
   never removed.
 
 ### Brand mark
-A 28px rounded square in accent, holding four dots walking out along the expanding spacing
-curve with the last one still faint. It is the product's mechanism drawn at 18px. It sits
-beside the wordmark in the masthead and grows with it on wider screens. Chrome, not an
+Three joined drops, each bigger than the last, as the time grows before a topic is back:
+plum, green and blue. Large, as the app icon, it has the outline all drops have. Small, in
+the side panel and a browser tab, it has none, as that would only blur it. It is drawn by the same code as the
+drops on Today (`mobile/src/ui/logo.tsx`), and the images in `mobile/assets` are the same
+drawing. The name beside it is Unbounded Bold, the only thing that is. On a phone it is the first line of
+Today, with a short date and Settings at the other end. Chrome, not an
 action — see the Single Accent Rule.
 
 ### Cards
@@ -437,3 +535,22 @@ and one meter per track (three bars of decreasing length).
 - **Don't** replay a screen's entrance on a re-render — rating an item must not move the page.
 - **Don't** lift, glow, or otherwise imply depth on something that cannot be acted on.
 - **Don't** stagger rows, words, or list items; only the blocks a screen is made of.
+
+## The first run
+
+A new install plays through one example day before it asks anything: the big drop with
+Start, the question "How did it go?", and when the topic is back. It is drawn with the
+parts of the real day (`Tour.tsx`), so the real one is known already. The waits come from
+the real schedule. Nothing in it is saved, it can be skipped, and Settings has it under
+"Example day".
+
+Setup then asks for the subjects, and for each one in turn what has been covered. There
+is no subject to pick on the way. A line over the button says what the list turns into:
+"4 for today, 1 for the days after".
+
+Then a walk around the app, on the real pages with what was just typed in: Today, Plan,
+Subjects, Progress, Settings, Add (`nav/guide.ts`). The words are in a drop of the bar's
+own ink that grows out of the bar at the place they are about, and glides along it. On a
+wide window it stands in the side menu, over none of the page. Nothing is blocked: a tap
+on a tab takes the walk along, and starting to study ends it. "Tour of the app" in
+Settings plays it again.

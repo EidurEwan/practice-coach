@@ -1,5 +1,6 @@
-import { DEFAULT_SETTINGS, Doc, emptyDoc, Settings } from '../engine/types';
-import { COLLECTIONS } from './persistence';
+import { parseDay, toDay } from '../engine/dates';
+import { DaysOff, DEFAULT_SETTINGS, Doc, emptyDoc, Settings } from '../engine/types';
+import { COLLECTIONS, Meta } from './change';
 
 /**
  * The shape of a saved document, and how to read every shape ever written.
@@ -7,14 +8,15 @@ import { COLLECTIONS } from './persistence';
  * Version 1 was the bare document, written straight to storage with no
  * envelope — so there was nothing to tell a saved schedule from any other
  * blob, and no way to change the shape later without guessing what you had.
- * Version 2 wraps it, which is the whole point of the rewrite.
+ * Version 2 wraps it. Version 3 also carries the small facts saved beside the
+ * document (`Meta`), so that both are written in one go.
  *
  * This lives apart from the store because export files are the same format.
  * One parser means a file exported by an old build imports into a new one,
  * and a document saved by an old build loads without ceremony.
  */
 
-export const CURRENT_VERSION = 2;
+export const CURRENT_VERSION = 3;
 
 export type Envelope = {
   format: 'interval';
@@ -22,10 +24,13 @@ export type Envelope = {
   /** When it was written. Diagnostic only — merging uses per-row timestamps. */
   savedAt: string;
   doc: Doc;
+  /** Not in an export: it belongs to this device. */
+  meta?: Meta;
 };
 
 export type ParseResult = {
   doc: Doc;
+  meta: Meta;
   /** The version it was read from; below CURRENT_VERSION means it was migrated. */
   from: number;
   migrated: boolean;
@@ -57,10 +62,25 @@ export function normaliseDoc(value: unknown): Doc {
   }
 
   if (isObject(value.settings)) {
-    base.settings = { ...DEFAULT_SETTINGS, ...(value.settings as Partial<Settings>) } as Settings;
+    base.settings = readSettings(value.settings);
   }
 
   return base;
+}
+
+/** Settings from anywhere: this device's database, a file, or another device. */
+export function readSettings(value: unknown): Settings {
+  const saved = isObject(value) ? value : {};
+  return { ...DEFAULT_SETTINGS, ...(saved as Partial<Settings>), days_off: readDaysOff(saved.days_off) };
+}
+
+/** A day the calendar has. "2026-02-31" would otherwise be read as a day in March. */
+const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && toDay(parseDay(v)) === v;
+
+/** The breaks that can be read. The schedule counts through them, so a broken one must not get that far. */
+export function readDaysOff(value: unknown): DaysOff[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((o) => (isObject(o) && isDay(o.from) && isDay(o.to) && o.from <= o.to ? [{ from: o.from, to: o.to }] : []));
 }
 
 /**
@@ -77,10 +97,13 @@ export function withDefaults<T>(collection: string, row: T): T {
       target_date: null,
       paused_at: null,
       ...r,
+      homework: Array.isArray(r.homework) ? r.homework : [],
       calibration: typeof r.calibration === 'number' && r.calibration > 0 ? r.calibration : 1,
     } as T;
   }
-  if (collection === 'topics') return { cue: null, answer: null, encoding: null, ...r } as T;
+  if (collection === 'topics') {
+    return { cue: null, answer: null, encoding: null, ...r, exam_weight: typeof r.exam_weight === 'number' && r.exam_weight >= 0 ? r.exam_weight : 1 } as T;
+  }
   return row;
 }
 
@@ -100,25 +123,41 @@ export function parseDocument(raw: string): ParseResult {
   const value: unknown = JSON.parse(raw);
 
   if (isEnvelope(value)) {
-    return { doc: normaliseDoc(value.doc), from: value.version, migrated: value.version !== CURRENT_VERSION };
+    return { doc: normaliseDoc(value.doc), meta: readMeta(value.meta), from: value.version, migrated: value.version !== CURRENT_VERSION };
   }
 
   // Version 1: the document itself, unwrapped.
-  return { doc: normaliseDoc(value), from: 1, migrated: true };
+  return { doc: normaliseDoc(value), meta: {}, from: 1, migrated: true };
+}
+
+const readMeta = (value: unknown): Meta =>
+  isObject(value) ? Object.fromEntries(Object.entries(value).filter((e): e is [string, string] => typeof e[1] === 'string')) : {};
+
+/**
+ * A file someone wants to replace everything with. Stricter than what is read from
+ * this device: anything that is JSON but holds no list of ours would come out as an
+ * empty document, and wipe what is here.
+ */
+export function readExport(raw: string): Doc {
+  const value: unknown = JSON.parse(raw);
+  const inside = isEnvelope(value) ? value.doc : value;
+  if (!isObject(inside) || !COLLECTIONS.some((name) => Array.isArray(inside[name]))) throw new Error('This is not an Interval export.');
+  return normaliseDoc(inside);
 }
 
 /** What gets written — always the current version. */
-export function serialiseDocument(doc: Doc, now: Date = new Date()): string {
+export function serialiseDocument(doc: Doc, meta?: Meta, now: Date = new Date()): string {
   const envelope: Envelope = {
     format: 'interval',
     version: CURRENT_VERSION,
     savedAt: now.toISOString(),
     doc,
+    ...(meta && { meta }),
   };
   return JSON.stringify(envelope);
 }
 
 /** The same envelope, laid out for a human reading an export. */
 export function serialiseForExport(doc: Doc, now: Date = new Date()): string {
-  return JSON.stringify(JSON.parse(serialiseDocument(doc, now)), null, 2);
+  return JSON.stringify(JSON.parse(serialiseDocument(doc, undefined, now)), null, 2);
 }

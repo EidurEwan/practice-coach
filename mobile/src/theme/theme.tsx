@@ -1,15 +1,11 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo, useColorScheme, ViewStyle } from 'react-native';
 import {
-  accentGlow,
-  cardShadow,
   DARK,
-  HUES_DARK,
-  HUES_LIGHT,
+  HUES,
   LIGHT,
   Palette,
   sheetShadow,
-  tabBarShadow,
 } from './tokens';
 
 export type ThemeChoice = 'system' | 'light' | 'dark';
@@ -17,12 +13,8 @@ export type ThemeChoice = 'system' | 'light' | 'dark';
 export type Theme = {
   c: Palette;
   dark: boolean;
-  hues: string[];
   /** One stable hue per skill, by creation order. */
   hue: (index: number) => string;
-  shadow: ViewStyle;
-  glow: ViewStyle;
-  tabShadow: ViewStyle;
   sheetShadow: ViewStyle;
   /** True when the OS asks for reduced motion; all animation is skipped. */
   reduceMotion: boolean;
@@ -58,15 +50,10 @@ export function ThemeProvider({
 
   const value = useMemo<Theme>(() => {
     const c = dark ? DARK : LIGHT;
-    const hues = dark ? HUES_DARK : HUES_LIGHT;
     return {
       c,
       dark,
-      hues,
-      hue: (i: number) => hues[((i % hues.length) + hues.length) % hues.length],
-      shadow: cardShadow(dark),
-      glow: accentGlow(dark, c.acc),
-      tabShadow: tabBarShadow(dark),
+      hue: (i: number) => HUES[((i % HUES.length) + HUES.length) % HUES.length],
       sheetShadow: sheetShadow(),
       reduceMotion,
       choice,
@@ -74,6 +61,13 @@ export function ThemeProvider({
     };
   }, [dark, reduceMotion, choice, onChoice]);
 
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+
+/** The dark colours for what is inside, whatever the app is set to. */
+export function Night({ children }: { children: React.ReactNode }) {
+  const t = useTheme();
+  const value = useMemo<Theme>(() => ({ ...t, c: DARK, dark: true }), [t]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

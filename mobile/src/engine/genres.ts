@@ -30,6 +30,15 @@ export const GENRE_LABEL: Record<Genre, string> = {
   physical: 'Physical',
 };
 
+/** What practising it feels like, for anyone who has not met the genre names. */
+export const GENRE_PLAIN: Record<Genre, string> = {
+  reasoning: 'Solving problems',
+  conceptual: 'Understanding ideas',
+  memorization: 'Remembering facts',
+  language: 'A language',
+  physical: 'A physical skill',
+};
+
 /** Compressed — reasoning and conceptual work comes back sooner and tighter. */
 export const COMPRESSED = [1, 2, 5, 10, 22, 48, 106, 233];
 /** Expanding — physical skills need the long tail. */
@@ -63,17 +72,17 @@ export function curveLabel(genre: Genre): string {
 export function methodFor(genre: Genre, kind?: PhysicalKind | null): string {
   switch (genre) {
     case 'reasoning':
-      return 'Never reviewed alone — interleaved with a second topic.';
+      return 'Do a few problems, with a second topic mixed in.';
     case 'conceptual':
-      return 'Retrieval, then elaborative interrogation.';
+      return 'Explain it from memory, then ask why at each step.';
     case 'memorization':
-      return 'SRS. It refuses to schedule a fact you have not encoded.';
+      return 'Recall it from your hook, then check the answer.';
     case 'language':
-      return 'SRS plus one output sentence of your own.';
+      return 'Recall it, then write one sentence of your own.';
     case 'physical':
       return kind === 'open'
-        ? 'Variable and reactive from day one.'
-        : 'Blocked reps first, then randomised.';
+        ? 'Practise it in changing conditions from day one.'
+        : 'Repeat it in blocks at first, then mix it up.';
   }
 }
 
@@ -91,13 +100,13 @@ export const FORMAT_LADDER = [
   { name: 'Guided', line: 'Guided — prompts on the sheet, no answers.' },
   { name: 'Independent', line: 'Independent — from memory first, then check.' },
   { name: 'Unlabelled set', line: 'Unlabelled set — no prompts on the sheet.' },
-  { name: 'Timed', line: 'Timed, exam conditions — one sitting.' },
+  { name: 'Timed', line: 'Timed, in one sitting, as in the exam.' },
 ];
 
 export const TOP_OF_LADDER = FORMAT_LADDER.length - 1;
 
 const KEYWORDS: [Genre, string[]][] = [
-  ['reasoning', ['maths', 'math', 'mathematics', 'physics', 'proof', 'logic', 'algorithm', 'mechanics', 'aa hl', 'ai hl', 'statistics']],
+  ['reasoning', ['maths', 'math', 'mathematics', 'physics', 'proof', 'logic', 'algorithm', 'mechanics', 'algebra', 'calculus', 'geometry', 'trigonometry', 'probability', 'programming', 'aa hl', 'ai hl', 'statistics']],
   ['conceptual', ['chemistry', 'biology', 'economics', 'psychology', 'geography', 'science', 'theory', 'philosophy']],
   ['memorization', ['history', 'anatomy', 'law', 'vocab', 'dates', 'terms', 'pharmacology', 'taxonomy']],
   ['language', ['spanish', 'french', 'german', 'mandarin', 'japanese', 'italian', 'latin', 'language', ' b sl', ' b hl', 'english b']],

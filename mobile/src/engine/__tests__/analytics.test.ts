@@ -112,18 +112,18 @@ describe('the summary', () => {
     expect(s.tracked).toBe(1);
   });
 
-  test('a streak counts back from today, and an unfinished today does not break it', () => {
+  test('counts days practised, so a gap costs nothing', () => {
     const d = doc({ reviews: [review('1', 'ok', addDays(DAY, -1)), review('2', 'ok', addDays(DAY, -2)), review('3', 'ok', addDays(DAY, -4))] });
-    expect(summary(d, DAY).streak).toBe(2);
-    const withToday = { ...d, reviews: [...d.reviews, review('4', 'ok', DAY)] };
-    expect(summary(withToday, DAY).streak).toBe(3);
+    expect(summary(d, DAY).practised30).toBe(3);
+    const more = { ...d, reviews: [...d.reviews, review('4', 'ok', DAY), review('5', 'ok', DAY), review('6', 'ok', addDays(DAY, -30))] };
+    expect(summary(more, DAY).practised30).toBe(4);
   });
 
-  test('a logged session counts toward the streak too', () => {
+  test('a logged session counts as a day practised too', () => {
     const d = doc({
       log_entries: [{ id: 'l', skill_id: 'maths', topic_id: null, sub_skill: null, studied_on: DAY, flags: [], created_at: DAY, updated_at: DAY }],
     });
-    expect(summary(d, DAY).streak).toBe(1);
+    expect(summary(d, DAY).practised30).toBe(1);
   });
 
   test('nothing tracked reads as nothing, not as zero recall', () => {
