@@ -3,6 +3,9 @@ import { Animated, Easing, Linking, Platform, ScrollView, StyleProp, useWindowDi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { comesBackIn } from '../engine/arrange';
 import { backIn, daysBetween, formatLong, inWords } from '../engine/dates';
+import { mistakeMessage, writeExamMessage } from '../engine/claude';
+import { ExamStep, numbered } from '../engine/exams';
+import { LATER, MistakeStep, openMistakes, SOON } from '../engine/mistakes';
 import { buildPlan, PlanItem } from '../engine/plan';
 import { previewRatings } from '../engine/schedule';
 import { claudePrompt, doneOn, HomeworkStep, needsRepair, oneMore, repairSteps, stepsFor } from '../engine/session';
@@ -21,6 +24,7 @@ import { Field, Press, PrimaryButton, Row, Txt } from '../ui/primitives';
 import { fitWord, swollen } from '../ui/metaball';
 import { shareText } from '../ui/share';
 import { useTopColour } from '../ui/topColour';
+import { ExamResultSheet, WorkSheet } from './exerciseParts';
 import { dropOf, isLong } from './Today';
 
 /** The four ratings in the order of their rows, and of the 1–4 keys. */
@@ -41,10 +45,12 @@ export function SessionScreen({ more = false }: { more?: boolean }) {
   const [extra] = useState(() => (more ? oneMore(store.plan) : 0));
   /** An undone rating brings its topic straight back, wherever it now ranks. */
   const [pinned, setPinned] = useState<string | null>(null);
-  /** A third miss in a row asks one question before moving on. */
-  const [weak, setWeak] = useState<{ id: string; title: string; skill: Skill } | null>(null);
-  /** Homework just ticked off, so a slip can be taken back like a rating can. */
-  const [handed, setHanded] = useState<HomeworkStep | null>(null);
+  /** A miss asks what went wrong before moving on. `often` when it was the third in a row. */
+  const [weak, setWeak] = useState<{ id: string; title: string; skill: Skill; often: boolean } | null>(null);
+  /** Homework or a mistake just done, so a slip can be taken back like a rating can. */
+  const [handed, setHanded] = useState<{ title: string; now: string; undo: () => void } | null>(null);
+  /** The sheet over the card: Claude for a topic, or how a practice exam went. */
+  const [helping, setHelping] = useState(false);
 
   const plan = useMemo(() => (extra ? buildPlan(doc, day, extra) : store.plan), [day, doc, extra, store.plan]);
   const steps = useMemo(() => stepsFor(doc, plan), [doc, plan]);
@@ -71,7 +77,7 @@ export function SessionScreen({ more = false }: { more?: boolean }) {
     return true;
   };
 
-  const rate = (item: PlanItem, rating: Rating) => {
+  const rate = (item: PlanItem, rating: Rating, mistakes?: string[]) => {
     if (!ready()) return;
     setHanded(null);
     takeIn(KEYED.indexOf(rating));
@@ -80,12 +86,13 @@ export function SessionScreen({ more = false }: { more?: boolean }) {
     setPinned(null);
     if (lastOne) finished();
     else tapped();
-    if (result?.weakened) setWeak({ id: item.topic.id, title: item.topic.title, skill: item.skill });
+    if (mistakes) store.noteMistakes(item.topic.id, mistakes);
+    if (!mistakes?.length && (result?.weakened || rating === 'failed')) setWeak({ id: item.topic.id, title: item.topic.title, skill: item.skill, often: !!result?.weakened });
   };
 
   const homeworkDone = (s: HomeworkStep) => {
     if (!ready()) return;
-    setHanded(s);
+    setHanded({ title: s.homework.title, now: 'finished', undo: () => store.setHomeworkDone(s.skill.id, s.homework.id, false) });
     takeIn(1);
     if (steps.length <= 1) finished();
     else tapped();
@@ -101,10 +108,29 @@ export function SessionScreen({ more = false }: { more?: boolean }) {
     store.putOffHomework(s.skill.id, s.homework.id);
   };
 
+  const mistakeDone = (s: MistakeStep, again: boolean) => {
+    if (!ready()) return;
+    const undo = () => store.undoMistake(s.topic.id, s.mistake.id);
+    setHanded({ title: s.topic.title, now: again ? backIn(SOON) : staysAway(s) ? 'fixed' : backIn(LATER), undo });
+    takeIn(again ? 0 : 1);
+    if (steps.length <= 1) finished();
+    else tapped();
+    setPassed(store.undoable?.reviewId ?? null);
+    store.practiseMistake(s.topic.id, s.mistake.id, again);
+  };
+
+  const examLater = (s: ExamStep) => {
+    if (!ready()) return;
+    setHanded(null);
+    takeIn(0);
+    setPassed(store.undoable?.reviewId ?? null);
+    store.putOffPractice(s.skill.id);
+  };
+
   // The web build is used at a desk: 1–4 rate, Esc leaves.
   const leave = () => nav.go({ name: 'today' });
-  const keys = useRef({ step, weak, rate, leave });
-  keys.current = { step, weak, rate, leave };
+  const keys = useRef({ step, weak, rate, leave, helping });
+  keys.current = { step, weak, rate, leave, helping };
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     const onKey = (e: KeyboardEvent) => {
@@ -112,6 +138,7 @@ export function SessionScreen({ more = false }: { more?: boolean }) {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
       const now = keys.current;
+      if (now.helping) return;
       if (e.key === 'Escape') return now.leave();
       const k = Number(e.key);
       if (now.step?.kind === 'topic' && !now.weak && k >= 1 && k <= 4) {
@@ -139,10 +166,9 @@ export function SessionScreen({ more = false }: { more?: boolean }) {
       }
     : handed
       ? {
-          title: handed.homework.title,
-          now: 'finished',
+          ...handed,
           undo: () => {
-            store.setHomeworkDone(handed.skill.id, handed.homework.id, false);
+            handed.undo();
             setHanded(null);
           },
         }
@@ -155,8 +181,10 @@ export function SessionScreen({ more = false }: { more?: boolean }) {
         key={`weak ${weak.id}`}
         title={weak.title}
         skill={weak.skill}
+        often={weak.often}
         onDone={(sub) => {
-          if (sub) store.updateTopic(weak.id, { sub_skill: sub });
+          if (sub && weak.often) store.updateTopic(weak.id, { sub_skill: sub });
+          if (sub) store.noteMistakes(weak.id, [sub]);
           setWeak(null);
         }}
       />
@@ -164,16 +192,27 @@ export function SessionScreen({ more = false }: { more?: boolean }) {
   } else if (step!.kind === 'homework') {
     const s = step as HomeworkStep;
     card = <HomeworkCard key={s.homework.id} step={s} onDone={() => homeworkDone(s)} onLater={() => homeworkLater(s)} />;
+  } else if (step!.kind === 'mistake') {
+    const s = step as MistakeStep;
+    card = <MistakeCard key={s.mistake.id} step={s} onDone={(again) => mistakeDone(s, again)} />;
+  } else if (step!.kind === 'exam') {
+    const s = step as ExamStep;
+    card = <ExamCard key={s.skill.id} step={s} onDone={() => setHelping(true)} onLater={() => examLater(s)} />;
   } else {
     const { item } = step as { item: PlanItem };
-    card = <TopicCard key={item.topic.id} item={item} onRate={(r) => rate(item, r)} />;
+    card = <TopicCard key={item.topic.id} item={item} onRate={(r) => rate(item, r)} onClaude={() => setHelping(true)} />;
   }
 
   // What is on now first, whatever its rank, then the rest in order.
   const now = weak ? { key: weak.id, color: t.hue(weak.skill.hue_index) } : dropOf(step!, t.hue);
   const queue = [now, ...steps.map((s) => dropOf(s, t.hue)).filter((d) => d.key !== now.key)];
 
+  const item = !weak && step?.kind === 'topic' ? step.item : undefined;
+  const exam = !weak && step?.kind === 'exam' ? step : undefined;
+  const close = () => setHelping(false);
+
   return (
+    <>
     <Frame
       queue={queue}
       count={steps.length ? `${weak ? done : done + 1} of ${done + steps.length}` : `${done} of ${done}`}
@@ -182,6 +221,31 @@ export function SessionScreen({ more = false }: { more?: boolean }) {
     >
       {card}
     </Frame>
+    <WorkSheet
+      open={helping && !!item}
+      onClose={close}
+      topic={item?.topic}
+      skill={item?.skill}
+      questions={item ? claudePrompt(item, needsRepair(doc, item.topic.id)) : ''}
+      onSave={(reply) => {
+        close();
+        if (item) rate(item, reply.rating, reply.mistakes);
+      }}
+    />
+    <ExamResultSheet
+      open={helping && !!exam}
+      onClose={close}
+      skill={exam?.skill}
+      onSave={(results) => {
+        close();
+        if (!exam || !ready()) return;
+        setHanded(null);
+        takeIn(1);
+        finished();
+        store.finishPractice(exam.skill.id, results);
+      }}
+    />
+    </>
   );
 }
 
@@ -426,7 +490,7 @@ function Quiet({ label, onPress, expanded }: { label: string; onPress: () => voi
 
 /* ------------------------------------------------------------- one topic */
 
-function TopicCard({ item, onRate }: { item: PlanItem; onRate: (r: Rating) => void }) {
+function TopicCard({ item, onRate, onClaude }: { item: PlanItem; onRate: (r: Rating) => void; onClaude: () => void }) {
   const { doc, day } = useStore();
   const { short, asked } = useContext(FrameContext)!;
   const [why, setWhy] = useState(false);
@@ -437,6 +501,7 @@ function TopicCard({ item, onRate }: { item: PlanItem; onRate: (r: Rating) => vo
     change();
   };
   const repair = needsRepair(doc, topic.id);
+  const watch = openMistakes(topic).filter((m) => m.text !== topic.sub_skill).slice(0, 2);
   // Where each answer would really put it, days off and exams included.
   const previews = useMemo(
     () => previewRatings(topic, skill.genre, day, skill.calibration).map(({ rating, days }) => ({ rating, days: comesBackIn(doc, day, topic.id, rating, days) })),
@@ -472,6 +537,11 @@ function TopicCard({ item, onRate }: { item: PlanItem; onRate: (r: Rating) => vo
             </>
           )}
 
+          {watch.length && !why ? (
+            <View style={{ marginTop: 14 }}>
+              <OnHue bold>{`Watch for: ${watch.map((m) => m.text).join('. ')}`}</OnHue>
+            </View>
+          ) : null}
           {topic.cue && !why ? (
             <View style={{ marginTop: 14 }}>
               <OnHue bold>{topic.cue}</OnHue>
@@ -489,7 +559,7 @@ function TopicCard({ item, onRate }: { item: PlanItem; onRate: (r: Rating) => vo
                 <Outline label={topic.answer ? 'Show the answer' : 'Show your hook'} onPress={() => ask(() => setOpen(true))} />
               )
             ) : null}
-            {doc.settings.claude_questions ? <ClaudeButton text={claudePrompt(item, repair)} /> : null}
+            {doc.settings.claude_questions ? <Aside label="Practise with Claude" onPress={onClaude} /> : null}
           </Arrive>
         </Arrive>
       </Upper>
@@ -512,13 +582,13 @@ function TopicCard({ item, onRate }: { item: PlanItem; onRate: (r: Rating) => vo
   );
 }
 
-function ClaudeButton({ text }: { text: string }) {
+function ClaudeButton({ label, text }: { label: string; text: string }) {
   const [copied, setCopied] = useState(false);
   return copied ? (
     <Aside label="Copied. Open Claude and paste" onPress={() => void Linking.openURL('https://claude.ai/new').catch(() => undefined)} />
   ) : (
     <Aside
-      label="Get questions from Claude"
+      label={label}
       onPress={async () => {
         if (await shareText(text)) setCopied(true);
       }}
@@ -551,18 +621,76 @@ function HomeworkCard({ step, onDone, onLater }: { step: HomeworkStep; onDone: (
   );
 }
 
-/* ------------------------------------------------------- after a third miss */
+/* ------------------------------------------------- mistakes and exams */
 
-function WhichPart({ title, skill, onDone }: { title: string; skill: Skill; onDone: (sub: string | null) => void }) {
+/** Whether staying away once more means that it is fixed. */
+const staysAway = ({ mistake }: MistakeStep) => !!mistake.fixed_on || mistake.clean >= 1;
+
+function MistakeCard({ step, onDone }: { step: MistakeStep; onDone: (again: boolean) => void }) {
+  const { doc } = useStore();
+  const { mistake, topic, skill } = step;
+  return (
+    <>
+      <Upper skill={skill} title={topic.title}>
+        <OnHue>A mistake to fix:</OnHue>
+        <OnHue bold>{mistake.text}</OnHue>
+        <View style={{ height: 12 }} />
+        <OnHue>{skill.genre === 'reasoning' ? 'Do one problem where it can happen, and watch for it.' : 'Practise the part where it happens, and watch for it.'}</OnHue>
+        {doc.settings.claude_questions ? <ClaudeButton label="Get a problem from Claude" text={mistakeMessage(mistake.text, topic, skill)} /> : null}
+      </Upper>
+      <Lower question="Did it happen again?">
+        <Answers
+          answers={[
+            { key: 'again', label: 'Yes', when: inBead(SOON), name: `Yes, it happened again. ${backIn(SOON)}`, onPress: () => onDone(true) },
+            { key: 'clean', label: 'No', when: staysAway(step) ? 'fixed' : inBead(LATER), name: `No, it stayed away. ${staysAway(step) ? 'Fixed' : backIn(LATER)}`, onPress: () => onDone(false) },
+          ]}
+        />
+        <View style={{ height: 24 }} />
+      </Lower>
+    </>
+  );
+}
+
+function ExamCard({ step, onDone, onLater }: { step: ExamStep; onDone: () => void; onLater: () => void }) {
+  const { doc, day } = useStore();
+  const { skill, on } = step;
+  // A different one each time, the newest first.
+  const past = skill.past_exams[skill.past_exams.length - 1 - (skill.practice_exams.length % skill.past_exams.length)];
+  const claude = doc.settings.claude_questions;
+  return (
+    <>
+      <Upper skill={skill} title="Practice exam">
+        <OnHue>{`The exam is ${inWords(daysBetween(day, on))}. Do a whole one on paper, with a clock and without notes.`}</OnHue>
+        <View style={{ marginTop: 14 }}>
+          <OnHue bold>{`Use: ${past.name}`}</OnHue>
+        </View>
+        {claude ? <ClaudeButton label="Get a new one from Claude" text={writeExamMessage(skill, numbered(doc, skill.id))} /> : null}
+      </Upper>
+      <Lower question="Have you done it?">
+        <Answers
+          answers={[
+            { key: 'later', label: 'Not today', when: 'back tomorrow', name: 'Not today. Back tomorrow', onPress: onLater },
+            { key: 'done', label: "It's done", when: 'see how it went', name: "It's done. Say how it went", onPress: onDone },
+          ]}
+        />
+        <View style={{ height: 24 }} />
+      </Lower>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------ after a miss */
+
+function WhichPart({ title, skill, often, onDone }: { title: string; skill: Skill; often: boolean; onDone: (sub: string | null) => void }) {
   const [sub, setSub] = useState('');
   const save = () => onDone(sub.trim() || null);
   return (
     <>
       <Upper skill={skill} title={title}>
-        <OnHue>This has been hard three times running. Name the step, and next time starts there.</OnHue>
+        <OnHue>{often ? 'This has been hard three times running. Name the step, and next time starts there.' : 'Write it in a few words, and it comes back as an exercise of its own.'}</OnHue>
       </Upper>
-      <Lower question="Which part went wrong?">
-        <Field value={sub} onChangeText={setSub} name="Which part went wrong?" placeholder="The step where you get stuck" onSubmitEditing={save} />
+      <Lower question={often ? 'Which part went wrong?' : 'What went wrong?'}>
+        <Field value={sub} onChangeText={setSub} name={often ? 'Which part went wrong?' : 'What went wrong?'} placeholder={often ? 'The step where you get stuck' : 'Lost a sign when expanding'} onSubmitEditing={save} />
         <PrimaryButton label={sub.trim() ? 'Save and carry on' : 'Not sure, carry on'} onPress={save} style={{ marginTop: 10, marginBottom: 8 }} />
       </Lower>
     </>

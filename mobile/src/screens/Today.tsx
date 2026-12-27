@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { addDays, dayOf, Day, daysBetween, formatLong, formatShort, inWords } from '../engine/dates';
 import { activeTopics, buildPlan, endedSeasons } from '../engine/plan';
-import { doneOn, oneMore, Step, stepsFor } from '../engine/session';
+import { doneOn, oneMore, Step, stepLine, stepsFor } from '../engine/session';
 import { Doc } from '../engine/types';
 import { useNav } from '../nav/router';
 import { useStore } from '../store/store';
@@ -55,6 +55,16 @@ export function TodayScreen() {
 
   const steps = useMemo(() => stepsFor(doc, plan), [doc, plan]);
   const done = doneOn(doc, plan);
+
+  const short = doc.settings.short_on === day;
+  /** Offered only while it would really take something off the day, and leave something in it. */
+  const canShorten = useMemo(() => {
+    if (short || !steps.length) return false;
+    const less = { ...doc, settings: { ...doc.settings, short_on: day } };
+    const left = stepsFor(less, buildPlan(less, day)).length;
+    return left > 0 && left < steps.length;
+  }, [day, doc, short, steps.length]);
+  const length = short ? <TextButton label="Full day" onPress={() => store.setShortDay(false)} /> : canShorten ? <TextButton label="Short day" onPress={() => store.setShortDay(true)} /> : null;
 
   /** The day was finished a moment ago: its last drop runs out over the list. Null when there is nothing left to run. */
   const [poured, setPoured] = useState<number | null>(() => (pours() && !t.reduceMotion && finishedOn(doc, day).count ? 0 : null));
@@ -122,9 +132,9 @@ export function TodayScreen() {
       ) : top ? (
         <>
           {back ? (
-            <Headline under={`${WORDS[steps.length] ?? steps.length} to start with.${spread ? ' The rest is spread over the coming days.' : ''}`}>Welcome back</Headline>
+            <Headline right={length} under={`${WORDS[steps.length] ?? steps.length} to start with.${spread ? ' The rest is spread over the coming days.' : ''}`}>Welcome back</Headline>
           ) : (
-            <Headline>{`${things(steps.length)} ${done ? 'left' : 'today'}`}</Headline>
+            <Headline right={length}>{`${things(steps.length)} ${done ? 'left' : 'today'}`}</Headline>
           )}
           <Animated.View
             {...pull.panHandlers}
@@ -165,16 +175,20 @@ export function TodayScreen() {
 }
 
 /** Said with the date, and smaller than the topic in the drop: that is what the page is for. */
-function Headline({ children, under }: { children: string; under?: string }) {
+function Headline({ children, under, right }: { children: string; under?: string; right?: React.ReactNode }) {
   const t = useTheme();
   const wide = useWide();
   const small = useWindowDimensions().width < 350;
   const gap = small ? 18 : 30;
   return (
     <Settle>
-      <Txt v="section" accessibilityRole="header" style={{ marginTop: wide ? -6 : 4, marginBottom: under ? 2 : gap }}>
-        {children}
-      </Txt>
+      <View style={{ marginTop: wide ? -6 : 4, marginBottom: under ? 2 : gap }}>
+        <Txt v="section" accessibilityRole="header">
+          {children}
+        </Txt>
+        {/* Out of the line, so the page does not move when it goes. */}
+        {right ? <View style={{ position: 'absolute', right: 4, top: 0, bottom: 0, justifyContent: 'center' }}>{right}</View> : null}
+      </View>
       {under ? (
         <Txt v="small" c={t.c.mut} style={{ marginBottom: small ? 12 : 22 }}>
           {under}
@@ -201,15 +215,14 @@ function describe(step: Step, day: Day) {
       how: `Homework, ${dueWords(step.homework.due_on, day)}. Do a part of it or finish it.`,
     };
   }
-  const { topic, skill, method } = step.item;
-  return { key: topic.id, title: topic.title, skill, how: method };
+  const how = step.kind === 'mistake' ? `A mistake to fix: ${step.mistake.text}` : step.kind === 'exam' ? `The exam is ${inWords(daysBetween(day, step.on))}. Practise a whole one on paper.` : step.item.method;
+  return { ...stepLine(step), how };
 }
 
 /** The same thing keeps its key from screen to screen, which is what lets it move between them. */
 export function dropOf(step: Step, hue: (i: number) => string): { key: string; color: string } {
-  return step.kind === 'homework'
-    ? { key: step.homework.id, color: hue(step.skill.hue_index) }
-    : { key: step.item.topic.id, color: hue(step.item.skill.hue_index) };
+  const { key, skill } = stepLine(step);
+  return { key, color: hue(skill.hue_index) };
 }
 
 /** A title that needs smaller type to stay at a glance. */
@@ -260,9 +273,13 @@ function startWords(until: Day, day: Day): string {
   return `on ${left < 7 ? formatLong(until).split(' ')[0] : formatLong(until)}`;
 }
 
-/** What was done on a day: homework, and one entry per topic, from its last rating. */
+/** What was done on a day: homework, practice exams, mistakes, and one entry per topic, from its last rating. */
 function finishedOn(doc: Doc, day: Day) {
-  const homework = doc.skills.flatMap((skill) => skill.homework.filter((h) => h.done_on === day).map((h) => ({ skill, h })));
+  const others = doc.skills.flatMap((skill) => [
+    ...skill.homework.filter((h) => h.done_on === day).map((h) => ({ skill, key: h.id, title: h.title, when: 'finished' })),
+    ...(skill.practice_exams.includes(day) ? [{ skill, key: `${skill.id}-practice`, title: 'Practice exam', when: 'finished' }] : []),
+    ...doc.topics.flatMap((x) => (x.skill_id === skill.id ? x.mistakes.filter((m) => m.done_on === day).map((m) => ({ skill, key: m.id, title: m.text, when: m.fixed_on === day ? 'fixed' : 'practised' })) : [])),
+  ]);
   const last = new Map<string, (typeof doc.reviews)[number]>();
   for (const r of doc.reviews) if (dayOf(r.rated_at) === day) last.set(r.topic_id, r);
   const topics = [...last.values()].flatMap((r) => {
@@ -270,7 +287,7 @@ function finishedOn(doc: Doc, day: Day) {
     const skill = topic && doc.skills.find((s) => s.id === topic.skill_id);
     return topic && skill ? [{ topic, skill }] : [];
   });
-  return { homework, topics, count: homework.length + topics.length };
+  return { others, topics, count: others.length + topics.length };
 }
 
 /** The day has run out, or was a day off from the start. */
@@ -311,11 +328,11 @@ function Done({ poured, onSpots }: { poured: number | null; onSpots: (spots: Spo
   };
 
   const items: PondDrop[] = [
-    ...finished.homework.map(({ skill, h }) => ({
-      key: h.id,
+    ...finished.others.map(({ skill, key, title, when }) => ({
+      key,
       color: t.hue(skill.hue_index),
-      title: h.title,
-      when: 'finished',
+      title,
+      when,
       days: null,
     })),
     ...coming.map(({ topic, skill }) => {

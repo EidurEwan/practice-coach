@@ -298,6 +298,25 @@ export function createKeeper(open: () => Promise<Opened> = () => openDisk()) {
     putOffHomework: (skillId: string, id: string) => edit(act.delayHomework(doc(), skillId, id, state.day, nowIso())),
     removeHomework: (skillId: string, id: string) => edit(act.dropHomework(doc(), skillId, id, state.day, nowIso())),
 
+    noteMistakes: (topicId: string, texts: string[]) => edit(act.noteMistakes(doc(), topicId, texts, state.day, nowIso())),
+    /** `again` when it happened once more, false when it stayed away. */
+    practiseMistake: (topicId: string, id: string, again: boolean) => edit(act.practiseMistake(doc(), topicId, id, again, state.day, nowIso())),
+    /** As it was before today. */
+    undoMistake: (topicId: string, id: string) => edit(act.restoreMistake(doc(), topicId, id, state.day, nowIso())),
+    removeMistake: (topicId: string, id: string) => edit(act.dropMistake(doc(), topicId, id, nowIso())),
+
+    addPastExam: (skillId: string, name: string, points: Map<string, number>) => edit(act.addPastExam(doc(), skillId, name, points, nowIso())),
+    removePastExam: (skillId: string, id: string) => edit(act.dropPastExam(doc(), skillId, id, nowIso())),
+    /** Not today. It is back tomorrow, as long as there is time before the exam. */
+    putOffPractice: (skillId: string) => edit(act.delayPractice(doc(), skillId, state.day, nowIso())),
+    finishPractice(skillId: string, results: act.ExamResult[]) {
+      const done = act.finishPractice(doc(), skillId, results, state.day, nowIso());
+      for (const t of done.before) if (!started.has(t.id)) started.set(t.id, t);
+      edit(done.doc, { undoable: null }, startedNow());
+    },
+    /** Only what matters most, for today. It can be made a whole day again. */
+    setShortDay: (short: boolean) => edit(act.editSettings(doc(), { short_on: short ? state.day : null }, nowIso())),
+
     updateSettings: (patch: Partial<Settings>) => edit(act.editSettings(doc(), patch, nowIso())),
 
     exportJson: () => serialiseForExport(doc()),

@@ -366,6 +366,24 @@ future days.
 - **Memory sky** (`src/engine/sky.ts`, same option) opens from Progress. A star's place comes
   from its subject, order and id, never from memory, so it stays put.
 
+## Short day, mistakes, exam mode and Claude
+
+- **Short day** (Today, beside the headline) keeps the first two topics and any
+  homework due by tomorrow. It is a date in the settings, so it ends by itself.
+- **Mistakes** (`src/engine/mistakes.ts`). A failed topic asks what went wrong. The
+  answer comes back as an exercise, one a day, until it has stayed away twice. In
+  the two weeks before an exam it is two a day, the most repeated first.
+- **Exam mode** (`src/engine/exams.ts`). A past exam says what counts most. A subject
+  that has one gets practice exams ten and four days before the real one. How each
+  topic went is saved as a rating, and that plans the days after.
+- **Claude** (`src/engine/claude.ts`) has every message and reads every answer. For
+  now they are copied and pasted (`src/ui/handoff.tsx`); a built-in version would
+  replace that file only. Nothing here needs it: all of the above works without.
+
+Mistakes are saved on their topic and exams on their subject, because the server
+refuses collections it does not know and rows over 16 KB. Hence the limits on how
+many of each are kept.
+
 ## Reminders and feedback
 
 A schedule that rebuilds itself every morning is no use if nothing says so, so

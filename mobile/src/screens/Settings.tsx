@@ -217,7 +217,7 @@ export function SettingsScreen() {
 
         <Setting
           title="Claude and memory estimate"
-          about="Get questions from Claude while you practise, and see how much you probably remember"
+          about="Claude asks you questions and checks photos of your work, and you see how much you probably remember"
           control={<Toggle label="Claude and memory estimate" value={settings.claude_questions} onChange={(claude_questions) => store.updateSettings({ claude_questions })} />}
         />
 

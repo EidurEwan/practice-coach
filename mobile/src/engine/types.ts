@@ -15,6 +15,23 @@ export type Homework = {
   not_before: Day | null;
 };
 
+/** Something that went wrong, in a few words. It comes back as an exercise until it has stayed away twice. */
+export type Mistake = {
+  id: string;
+  text: string;
+  made_on: Day;
+  /** How often it has been made. */
+  times: number;
+  /** How often in a row it stayed away when practised. */
+  clean: number;
+  due_on: Day;
+  /** The last day it was practised. */
+  done_on: Day | null;
+  fixed_on: Day | null;
+  /** How it stood before `day` changed it, so that day can be taken back. */
+  before: { day: Day; times: number; clean: number; due_on: Day; done_on: Day | null; fixed_on: Day | null } | null;
+};
+
 export type Skill = {
   id: string;
   name: string;
@@ -43,6 +60,12 @@ export type Skill = {
    * the skill and goes when the skill goes.
    */
   homework: Homework[];
+  /** Exams from earlier years. What came up on each is on the topics (`asked`). */
+  past_exams: { id: string; name: string }[];
+  /** The days a practice exam was done. */
+  practice_exams: Day[];
+  /** Set by "not today": the practice exam waits until then. */
+  exam_not_before: Day | null;
   archived_at: string | null;
   created_at: string;
   updated_at: string;
@@ -63,6 +86,10 @@ export type Topic = {
   encoding: string | null;
   /** How much of the exam it is, against the others: 0 not on it, 1 as usual, 2 a lot. */
   exam_weight: number;
+  /** Kept here and not in a list of their own, for the same reason as homework. */
+  mistakes: Mistake[];
+  /** Points it was worth on past exams, by the exam's id. */
+  asked: Record<string, number>;
   state: TopicState;
   interval_days: number;
   /** Only per-item genres move this; curve genres leave it at its default. */
@@ -133,6 +160,8 @@ export type Settings = {
   /** Claude's questions during a session, and the memory estimate. One option, off until asked for. */
   claude_questions: boolean;
   days_off: DaysOff[];
+  /** The day that was asked to be short. Over by itself, since it is only that date. */
+  short_on: Day | null;
   updated_at: string;
 };
 
@@ -153,6 +182,7 @@ export const DEFAULT_SETTINGS: Settings = {
   onboarded: false,
   claude_questions: false,
   days_off: [],
+  short_on: null,
   updated_at: '1970-01-01T00:00:00.000Z',
 };
 

@@ -1,6 +1,9 @@
 import { breaksOf, isOff, lastOn, nextOn } from './arrange';
 import { addDays, Day, dayOf, daysBetween } from './dates';
+import { ENDING } from './claude';
+import { ExamStep, isShort, practiceDays, practiceToday } from './exams';
 import { Genre } from './genres';
+import { MistakeStep, mistakesToday } from './mistakes';
 import { activeTopics, examsAhead, Plan, PlanItem, schedulingSkills } from './plan';
 import { Doc, Homework, Skill } from './types';
 
@@ -16,7 +19,21 @@ export const HOMEWORK_KEEP = 14;
 
 export type HomeworkStep = { kind: 'homework'; homework: Homework; skill: Skill };
 export type TopicStep = { kind: 'topic'; item: PlanItem };
-export type Step = HomeworkStep | TopicStep;
+export type Step = HomeworkStep | TopicStep | MistakeStep | ExamStep;
+
+/** What stands for a step wherever it is listed. The key stays with it from screen to screen. */
+export function stepLine(s: Step): { key: string; title: string; skill: Skill } {
+  switch (s.kind) {
+    case 'homework':
+      return { key: s.homework.id, title: s.homework.title, skill: s.skill };
+    case 'exam':
+      return { key: `${s.skill.id}-practice`, title: 'Practice exam', skill: s.skill };
+    case 'mistake':
+      return { key: s.mistake.id, title: s.topic.title, skill: s.skill };
+    case 'topic':
+      return { key: s.item.topic.id, title: s.item.topic.title, skill: s.item.skill };
+  }
+}
 
 /**
  * The day's homework: the nearest deadline inside the lead time. One a day is
@@ -33,7 +50,8 @@ function homeworkToday(doc: Doc, day: Day): HomeworkStep[] {
   const all = schedulingSkills(doc).flatMap((skill) => skill.homework.map((homework) => ({ skill, homework })));
   const left = (h: Homework) => daysBetween(day, lastOn(doc, h.due_on));
   const doneToday = all.some(({ homework }) => homework.done_on === day);
-  const lead = doneToday ? 1 : HOMEWORK_LEAD;
+  // A short day only has the homework that cannot wait.
+  const lead = doneToday || isShort(doc, day) ? 1 : HOMEWORK_LEAD;
   const open = all
     .filter(({ homework: h }) => !h.done_on && left(h) <= lead)
     .filter(({ homework: h }) => !h.not_before || h.not_before <= day)
@@ -46,10 +64,11 @@ export function homeworkFor(doc: Doc, day: Day): HomeworkStep | null {
   return homeworkToday(doc, day)[0] ?? null;
 }
 
-/** Everything left today, in the order it should be done. A deadline goes first. */
+/** Everything left today, in the order it should be done. A deadline goes first, a mistake to fix last. */
 export function stepsFor(doc: Doc, plan: Plan): Step[] {
   const topics: Step[] = plan.focus.map((item) => ({ kind: 'topic', item }));
-  return [...homeworkToday(doc, plan.day), ...topics];
+  const exam = practiceToday(doc, plan.day);
+  return [...homeworkToday(doc, plan.day), ...(exam ? [exam] : []), ...topics, ...mistakesToday(doc, plan)];
 }
 
 /**
@@ -59,7 +78,11 @@ export function stepsFor(doc: Doc, plan: Plan): Step[] {
  */
 export function finishedOn(doc: Doc, plan: Plan): Skill[] {
   const out: Skill[] = [];
-  for (const s of doc.skills) for (const h of s.homework) if (h.done_on === plan.day) out.push(s);
+  for (const s of doc.skills){
+    for (const h of s.homework) if (h.done_on === plan.day) out.push(s);
+    if (s.practice_exams.includes(plan.day)) out.push(s);
+    for (const t of doc.topics) if (t.skill_id === s.id) for (const m of t.mistakes) if (m.done_on === plan.day) out.push(s);
+  }
   const stillDue = new Set(plan.due.map((i) => i.topic.id));
   const seen = new Set<string>();
   for (const r of doc.reviews) {
@@ -155,7 +178,7 @@ export function claudePrompt(item: PlanItem, repair: boolean): string {
     ASK[skill.genre],
     also && also.skill_id === topic.skill_id ? `Mix in one on "${also.title}" without telling me which it is.` : null,
     'Ask one at a time and wait for my answer. Do not show a solution until I have tried.',
-    'At the end, tell me which of these fits how I did: Failed, Hard, OK or Easy.',
+    ENDING,
   ]
     .filter(Boolean)
     .join('\n');
@@ -190,11 +213,17 @@ export function comingDays(doc: Doc, plan: Plan): { days: PlanDay[]; later: numb
 
   const steps = stepsFor(doc, plan);
   for (const s of steps) {
-    put(today, s.kind === 'homework' ? { key: s.homework.id, title: s.homework.title, skill: s.skill } : { key: s.item.topic.id, title: s.item.topic.title, skill: s.item.skill });
+    const line = stepLine(s);
+    put(today, s.kind === 'mistake' ? { ...line, title: `A mistake to fix: ${s.topic.title}` } : s.kind === 'exam' ? { ...line, title: `${s.skill.name} practice exam` } : line);
   }
-  for (const i of plan.backlog) put(today, { key: i.topic.id, title: i.topic.title, skill: i.skill });
+  for (const skill of schedulingSkills(doc, today)) {
+    for (const d of practiceDays(doc, skill, today)) if (d > today && d <= until) put(d, { key: `${skill.id}-practice`, title: `${skill.name} practice exam`, skill });
+  }
+  // A light day is over when its few things are done, so the rest belongs to the next one.
+  const rest = plan.light ? nextOn(doc, addDays(today, 1)) : today;
+  for (const i of plan.backlog) put(rest, { key: i.topic.id, title: i.topic.title, skill: i.skill });
 
-  const inDay = new Set(steps.map((s) => (s.kind === 'homework' ? s.homework.id : s.item.topic.id)));
+  const inDay = new Set(steps.map((s) => stepLine(s).key));
   const skills = schedulingSkills(doc);
   for (const skill of skills) {
     for (const h of skill.homework) {

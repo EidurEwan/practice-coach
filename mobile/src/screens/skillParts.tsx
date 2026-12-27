@@ -413,7 +413,7 @@ function TopicDetail({ topic, skill, onDone }: { topic: Topic; skill: Skill; onD
   const [answer, setAnswer] = useState(topic.answer ?? '');
   const [encoding, setEncoding] = useState(topic.encoding ?? '');
   const [weight, setWeight] = useState(topic.exam_weight);
-  const exam = doc.settings.claude_questions ? targetOf(doc, skill) : null;
+  const exam = doc.settings.claude_questions || skill.past_exams.length ? targetOf(doc, skill) : null;
 
   const reviews = useMemo(() => doc.reviews.filter((r) => r.topic_id === topic.id && r.rating !== 'pushed').length, [doc.reviews, topic.id]);
   const known = proficiencyOf(topic, doc.reviews);

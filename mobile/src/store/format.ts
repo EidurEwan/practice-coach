@@ -1,5 +1,5 @@
-import { parseDay, toDay } from '../engine/dates';
-import { DaysOff, DEFAULT_SETTINGS, Doc, emptyDoc, Settings } from '../engine/types';
+import { Day, parseDay, toDay } from '../engine/dates';
+import { DaysOff, DEFAULT_SETTINGS, Doc, emptyDoc, Mistake, Settings } from '../engine/types';
 import { COLLECTIONS, Meta } from './change';
 
 /**
@@ -71,7 +71,7 @@ export function normaliseDoc(value: unknown): Doc {
 /** Settings from anywhere: this device's database, a file, or another device. */
 export function readSettings(value: unknown): Settings {
   const saved = isObject(value) ? value : {};
-  return { ...DEFAULT_SETTINGS, ...(saved as Partial<Settings>), days_off: readDaysOff(saved.days_off) };
+  return { ...DEFAULT_SETTINGS, ...(saved as Partial<Settings>), days_off: readDaysOff(saved.days_off), short_on: isDay(saved.short_on) ? saved.short_on : null };
 }
 
 /** A day the calendar has. "2026-02-31" would otherwise be read as a day in March. */
@@ -81,6 +81,24 @@ const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2
 export function readDaysOff(value: unknown): DaysOff[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((o) => (isObject(o) && isDay(o.from) && isDay(o.to) && o.from <= o.to ? [{ from: o.from, to: o.to }] : []));
+}
+
+/** The mistakes that can be read. Each decides what a day holds, so its dates have to be dates. */
+function readMistakes(value: unknown): Mistake[] {
+  if (!Array.isArray(value)) return [];
+  const count = (v: unknown, least: number) => (typeof v === 'number' && v >= least ? v : least);
+  const facts = (m: Record<string, unknown>, due: Day) => ({
+    times: count(m.times, 1),
+    clean: count(m.clean, 0),
+    due_on: isDay(m.due_on) ? m.due_on : due,
+    done_on: isDay(m.done_on) ? m.done_on : null,
+    fixed_on: isDay(m.fixed_on) ? m.fixed_on : null,
+  });
+  return value.flatMap((m) =>
+    isObject(m) && typeof m.id === 'string' && typeof m.text === 'string' && isDay(m.made_on)
+      ? [{ id: m.id, text: m.text, made_on: m.made_on, ...facts(m, m.made_on), before: isObject(m.before) && isDay(m.before.day) ? { day: m.before.day, ...facts(m.before, m.made_on) } : null }]
+      : [],
+  );
 }
 
 /**
@@ -98,11 +116,22 @@ export function withDefaults<T>(collection: string, row: T): T {
       paused_at: null,
       ...r,
       homework: Array.isArray(r.homework) ? r.homework : [],
+      past_exams: Array.isArray(r.past_exams) ? r.past_exams.filter((e) => isObject(e) && typeof e.id === 'string' && typeof e.name === 'string') : [],
+      practice_exams: Array.isArray(r.practice_exams) ? r.practice_exams.filter(isDay) : [],
+      exam_not_before: isDay(r.exam_not_before) ? r.exam_not_before : null,
       calibration: typeof r.calibration === 'number' && r.calibration > 0 ? r.calibration : 1,
     } as T;
   }
   if (collection === 'topics') {
-    return { cue: null, answer: null, encoding: null, ...r, exam_weight: typeof r.exam_weight === 'number' && r.exam_weight >= 0 ? r.exam_weight : 1 } as T;
+    return {
+      cue: null,
+      answer: null,
+      encoding: null,
+      ...r,
+      mistakes: readMistakes(r.mistakes),
+      asked: isObject(r.asked) ? Object.fromEntries(Object.entries(r.asked).filter(([, n]) => typeof n === 'number' && n > 0)) : {},
+      exam_weight: typeof r.exam_weight === 'number' && r.exam_weight >= 0 ? r.exam_weight : 1,
+    } as T;
   }
   return row;
 }

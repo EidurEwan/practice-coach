@@ -18,6 +18,7 @@ import { Disclose, LineItem, Press, PrimaryButton, Row, TextButton, Txt } from '
 import { Screen, TitleBar, useWide } from '../ui/shell';
 import { useTopColour } from '../ui/topColour';
 import { Arrive, SubjectDome, SubjectDrops, SubjectItem, useOpenedFrom } from '../ui/subjectDrops';
+import { MistakesSheet, PastExamsSheet } from './exerciseParts';
 import { EditSubjectSheet, NewSubjectSheet, TopicSheet } from './skillParts';
 
 const count = (n: number) => (n === 0 ? 'No topics yet' : `${n} ${n === 1 ? 'topic' : 'topics'}`);
@@ -133,6 +134,7 @@ export function SubjectScreen({ id }: { id: string }) {
   const [top, setTop] = useState(0);
   const { doc, day } = store;
   const [editing, setEditing] = useState(false);
+  const [sheet, setSheet] = useState<'mistakes' | 'exams' | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
 
@@ -148,6 +150,8 @@ export function SubjectScreen({ id }: { id: string }) {
   const topics = doc.topics.filter((x) => !x.archived_at && x.skill_id === id).sort((a, b) => (a.due_on < b.due_on ? -1 : a.due_on > b.due_on ? 1 : 0));
   const archived = doc.topics.filter((x) => x.archived_at && x.skill_id === id);
   const exam = targetOf(doc, skill);
+  const made = topics.flatMap((x) => x.mistakes);
+  const toFix = made.filter((m) => !m.fixed_on).length;
   const over = seasonEnded(skill, day);
   const known = proficiencyAcross(topics, doc.reviews);
   const about = exam ? (exam < day ? `Exam was ${formatWithYear(exam)}` : `Exam on ${formatLong(exam)}`) : count(topics.length);
@@ -223,6 +227,11 @@ export function SubjectScreen({ id }: { id: string }) {
             <Txt c={t.c.mut}>Write down what you have covered, and each topic gets a day to come back.</Txt>
           )}
 
+          {made.length ? <More label="Your mistakes" note={toFix ? `${toFix} to fix` : 'All fixed'} onPress={() => setSheet('mistakes')} /> : null}
+          {topics.length && ((exam && !over) || skill.past_exams.length) ? (
+            <More label="Past exams" note={skill.past_exams.length ? String(skill.past_exams.length) : 'Add one'} onPress={() => setSheet('exams')} />
+          ) : null}
+
           {archived.length ? (
             <>
               <Press onPress={() => setShowArchived((v) => !v)} accessibilityState={{ expanded: showArchived }} style={{ minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start' }}>
@@ -251,8 +260,25 @@ export function SubjectScreen({ id }: { id: string }) {
       </Arrive>
 
       <EditSubjectSheet skill={editing ? skill : null} onClose={() => setEditing(false)} />
+      <MistakesSheet topics={topics} open={sheet === 'mistakes'} onClose={() => setSheet(null)} />
+      <PastExamsSheet skill={skill} open={sheet === 'exams'} onClose={() => setSheet(null)} />
       <TopicSheet topic={topics.find((x) => x.id === openId) ?? null} skill={skill} onClose={() => setOpenId(null)} />
     </View>
+  );
+}
+
+/** Something kept with the subject, under its topics. */
+function More({ label, note, onPress }: { label: string; note: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Press scale={1} hitSlop={0} onPress={onPress} accessibilityLabel={`${label}, ${note}`} style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <Txt v="rowTitle" style={{ flex: 1 }}>
+        {label}
+      </Txt>
+      <Txt v="secondary" c={t.c.mut}>
+        {note}
+      </Txt>
+    </Press>
   );
 }
 

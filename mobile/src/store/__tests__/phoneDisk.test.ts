@@ -72,6 +72,8 @@ describe('the phone database', () => {
 });
 
 describe('a database from an earlier build', () => {
+  /** Fields that came after those tables were gone. */
+  const NEWER = ['past_exams', 'practice_exams', 'exam_not_before', 'mistakes', 'asked'];
   const old = (topicColumns: string[]) => {
     const db = raw();
     db.exec(`
@@ -83,7 +85,7 @@ describe('a database from an earlier build', () => {
       CREATE TABLE app_settings (key TEXT PRIMARY KEY, value TEXT);`);
     for (const table of ['skills', 'topics', 'reviews', 'log_entries', 'pairs'] as const) {
       for (const row of full[table] as unknown as Record<string, unknown>[]) {
-        const keys = Object.keys(row).filter((k) => table !== 'topics' || topicColumns.includes(k));
+        const keys = Object.keys(row).filter((k) => !NEWER.includes(k) && (table !== 'topics' || topicColumns.includes(k)));
         const values = keys.map((k) => (Array.isArray(row[k]) ? JSON.stringify(row[k]) : typeof row[k] === 'boolean' ? Number(row[k]) : row[k])) as (string | number | null)[];
         db.prepare(`INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`).run(...values);
       }
@@ -91,7 +93,7 @@ describe('a database from an earlier build', () => {
     db.prepare('INSERT INTO app_settings VALUES (?, ?)').run('settings', JSON.stringify(full.settings));
     db.prepare('INSERT INTO app_settings VALUES (?, ?)').run('meta:sync:a', 'base');
   };
-  const columns = Object.keys(full.topics[0]);
+  const columns = Object.keys(full.topics[0]).filter((c) => !NEWER.includes(c));
 
   it('comes over whole, once', async () => {
     old(columns);

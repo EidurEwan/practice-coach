@@ -25,8 +25,9 @@ export function keptSubSkill(typed: string | null | undefined, existing: string 
  */
 export function undone(before: Topic, now: Topic | undefined): Topic {
   if (!now) return before;
-  const { title, sub_skill, cue, answer, encoding, exam_weight, archived_at } = now;
-  return { ...before, title, sub_skill, cue, answer, encoding, exam_weight, archived_at };
+  const { title, sub_skill, cue, answer, encoding, exam_weight, asked, archived_at } = now;
+  // A mistake noted with the rating goes with it.
+  return { ...before, mistakes: before.mistakes ?? [], title, sub_skill, cue, answer, encoding, exam_weight, asked, archived_at };
 }
 
 /** The later of two moments, so filling in an older day never rewinds a newer one. */

@@ -170,7 +170,8 @@ function DayRow({ d, today, arriving }: { d: PlanDay; today: string; arriving: b
 function OverLimit() {
   const t = useTheme();
   const { plan, redistributeToday } = useStore();
-  const waiting = plan.backlog.length;
+  // What a light day leaves is listed under the next one.
+  const waiting = plan.light ? 0 : plan.backlog.length;
   const n = plan.movable.length;
   if (!waiting) return null;
   return n ? (

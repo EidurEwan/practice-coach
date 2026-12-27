@@ -1,6 +1,7 @@
 import { Day, dayOf } from './dates';
 import { isPerItem } from './genres';
 import { applyRating, EASE_MAX, EASE_MIN, newTopicDefaults } from './schedule';
+import { beforeDay } from './mistakes';
 import { Doc, Review, Topic } from './types';
 import { undone } from '../store/rules';
 
@@ -22,6 +23,12 @@ export function unfinished(doc: Doc, day: Day, at: string, started: ReadonlyMap<
   }
 
   const topics = doc.topics.map((topic) => {
+    const back = unrated(topic);
+    const mistakes = beforeDay(back.mistakes, day);
+    return mistakes === back.mistakes ? back : { ...back, mistakes, updated_at: at };
+  });
+
+  function unrated(topic: Topic): Topic {
     const rated = today.get(topic.id);
     const skill = doc.skills.find((s) => s.id === topic.skill_id);
     if (!rated || !skill) return topic;
@@ -54,13 +61,17 @@ export function unfinished(doc: Doc, day: Day, at: string, started: ReadonlyMap<
       const { plateau: _p, weakened: _w, ...rest } = applyRating(t, skill!.genre, r.rating, dayOf(r.rated_at), skill!.calibration);
       return rest;
     }
-  });
+  }
 
-  const skills = doc.skills.map((s) =>
-    s.homework.some((h) => h.done_on === day || (h.not_before && h.not_before > day))
+  const skills = doc.skills.map((skill) => {
+    const s =
+      skill.practice_exams.includes(day) || (skill.exam_not_before && skill.exam_not_before > day)
+        ? { ...skill, practice_exams: skill.practice_exams.filter((d) => d !== day), exam_not_before: null, updated_at: at }
+        : skill;
+    return s.homework.some((h) => h.done_on === day || (h.not_before && h.not_before > day))
       ? { ...s, homework: s.homework.map((h) => ({ ...h, done_on: h.done_on === day ? null : h.done_on, not_before: h.not_before && h.not_before > day ? null : h.not_before })), updated_at: at }
-      : s,
-  );
+      : s;
+  });
 
   return { ...doc, topics, skills, reviews: doc.reviews.filter((r) => dayOf(r.rated_at) !== day) };
 }

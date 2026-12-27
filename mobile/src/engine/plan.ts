@@ -1,3 +1,4 @@
+import { isLight, LIGHT_TOPICS } from './exams';
 import { BACK_TOPICS, isOff, setFor, situationOn } from './arrange';
 import { addDays, daysBetween, Day, dayOf, formatShort, lateWords, weekStart } from './dates';
 import {
@@ -46,6 +47,8 @@ export type Plan = {
   day: Day;
   /** What the day has room for: the limit in Settings, fewer on the first day back, and none on a day off. */
   capacity: number;
+  /** A short day, or one with a practice exam. What is left over waits for the next. */
+  light: boolean;
   /** Topics already dealt with on this day. They use up its capacity. */
   done: number;
   /** Everything due today or earlier, ranked. */
@@ -331,7 +334,8 @@ export function buildPlan(doc: Doc, day: Day, extra = 0): Plan {
   const situation = situationOn(doc, day);
   const off = situation.kind === 'off';
   const limit = doc.settings.daily_capacity;
-  const capacity = off ? 0 : situation.kind === 'back' ? Math.min(limit, BACK_TOPICS) : limit;
+  const light = !off && isLight(doc, day);
+  const capacity = off ? 0 : Math.min(limit, situation.kind === 'back' ? BACK_TOPICS : limit, light ? LIGHT_TOPICS : limit);
   const ratedIds = new Set(doc.reviews.filter((r) => dayOf(r.rated_at) === day).map((r) => r.topic_id));
   const topics = activeTopics(doc, day);
   const dueTopics = off ? [] : topics.filter((t) => daysBetween(t.due_on, day) >= 0);
@@ -429,6 +433,7 @@ export function buildPlan(doc: Doc, day: Day, extra = 0): Plan {
   return {
     day,
     capacity,
+    light,
     done,
     due: items,
     focus,

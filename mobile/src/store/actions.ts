@@ -1,10 +1,12 @@
 import { arrange } from '../engine/arrange';
-import { Day, parseDay } from '../engine/dates';
+import { addDays, Day, parseDay } from '../engine/dates';
+import { MOST_EXAMS, ratingFor, weighed } from '../engine/exams';
 import { Genre, PhysicalKind } from '../engine/genres';
+import { noted, practised, restored } from '../engine/mistakes';
 import { redistribute } from '../engine/plan';
 import { applyLog, applyRating, newTopicDefaults } from '../engine/schedule';
 import { pruneHomework, putOff } from '../engine/session';
-import { Doc, Homework, LogEntry, Pair, Rating, Review, Settings, Skill, Topic } from '../engine/types';
+import { Doc, Homework, LogEntry, Mistake, Pair, Rating, Review, Settings, Skill, Topic } from '../engine/types';
 import { keptSubSkill, laterStamp, nextHue, undone } from './rules';
 import { uid } from './uid';
 
@@ -57,6 +59,9 @@ export function addSkill(doc: Doc, input: NewSkill, at: string): { doc: Doc; ski
     calibration: input.calibration ?? 1,
     paused_at: null,
     homework: [],
+    past_exams: [],
+    practice_exams: [],
+    exam_not_before: null,
     archived_at: null,
     created_at: at,
     updated_at: at,
@@ -144,6 +149,8 @@ const newTopic = (skill: Skill, input: Pick<LogInput, 'title' | 'subSkill' | 'cu
   answer: words(input.answer),
   encoding: words(input.encoding),
   exam_weight: 1,
+  mistakes: [],
+  asked: {},
   last_reviewed_at: null,
   archived_at: null,
   created_at: at,
@@ -256,6 +263,67 @@ export function takeBack(doc: Doc, before: Topic, reviewId: string, at: string):
     topics: doc.topics.map((t) => (t.id === before.id ? { ...undone(before, t), updated_at: at } : t)),
     reviews: doc.reviews.filter((r) => r.id !== reviewId),
   };
+}
+
+/* ---------------------------------------------------------------- mistakes */
+
+function mistakes(doc: Doc, topicId: string, at: string, to: (list: Mistake[]) => Mistake[]): Doc {
+  const topic = doc.topics.find((t) => t.id === topicId);
+  return topic ? patchTopic(doc, topicId, { mistakes: to(topic.mistakes) }, at) : doc;
+}
+export const noteMistakes = (doc: Doc, topicId: string, texts: string[], day: Day, at: string) =>
+  texts.some((x) => x.trim()) ? mistakes(doc, topicId, at, (l) => texts.reduce((all, x) => noted(all, x, day, uid()), l)) : doc;
+export const practiseMistake = (doc: Doc, topicId: string, id: string, again: boolean, day: Day, at: string) => mistakes(doc, topicId, at, (l) => practised(l, id, again, day));
+export const restoreMistake = (doc: Doc, topicId: string, id: string, day: Day, at: string) => mistakes(doc, topicId, at, (l) => l.map((m) => (m.id === id ? restored(m, day) : m)));
+export const dropMistake = (doc: Doc, topicId: string, id: string, at: string) => mistakes(doc, topicId, at, (l) => l.filter((m) => m.id !== id));
+
+/* ------------------------------------------------------------------- exams */
+
+/** The subject's topics after `to`, weighed again by the exams it has now. */
+function reweigh(doc: Doc, skillId: string, exams: Skill['past_exams'], at: string, to: (t: Topic) => Topic): Doc {
+  const mine = doc.topics.filter((t) => t.skill_id === skillId && !t.archived_at);
+  const next = new Map(weighed(mine.map(to), exams).map((t, i) => [t.id, t === mine[i] ? t : { ...t, updated_at: at }]));
+  return patchSkill({ ...doc, topics: doc.topics.map((t) => next.get(t.id) ?? t) }, skillId, { past_exams: exams }, at);
+}
+
+/** `points` is what each topic was worth. What was not on it is left out. */
+export function addPastExam(doc: Doc, skillId: string, name: string, points: Map<string, number>, at: string): Doc {
+  const skill = doc.skills.find((s) => s.id === skillId);
+  if (!skill || skill.past_exams.length >= MOST_EXAMS) return doc;
+  const exam = { id: uid(), name: name.trim().slice(0, 60) || 'Past exam' };
+  return reweigh(doc, skillId, [...skill.past_exams, exam], at, (t) => ((points.get(t.id) ?? 0) > 0 ? { ...t, asked: { ...t.asked, [exam.id]: points.get(t.id)! } } : t));
+}
+
+export function dropPastExam(doc: Doc, skillId: string, id: string, at: string): Doc {
+  const skill = doc.skills.find((s) => s.id === skillId);
+  if (!skill) return doc;
+  const left = skill.past_exams.filter((e) => e.id !== id);
+  return reweigh(doc, skillId, left, at, (t) => {
+    if (!(id in t.asked)) return t;
+    const { [id]: _, ...asked } = t.asked;
+    // With the last exam gone, nothing says that it counts a lot any more.
+    return { ...t, asked, exam_weight: left.length ? t.exam_weight : Math.min(1, t.exam_weight) };
+  });
+}
+
+export const delayPractice = (doc: Doc, skillId: string, day: Day, at: string) => patchSkill(doc, skillId, { exam_not_before: addDays(day, 1) }, at);
+
+/** How a topic went in a practice exam: the share of its points, and what cost the rest. */
+export type ExamResult = { topicId: string; percent: number; mistake?: string };
+
+/** Each topic that was on it is rated by how it went, and that is what plans the days after. */
+export function finishPractice(doc: Doc, skillId: string, results: ExamResult[], day: Day, at: string): { doc: Doc; before: Topic[] } {
+  const skill = doc.skills.find((s) => s.id === skillId);
+  if (!skill) return { doc, before: [] };
+  let next = patchSkill(doc, skillId, { practice_exams: [...skill.practice_exams.filter((d) => d !== day), day].slice(-4), exam_not_before: null }, at);
+  const before: Topic[] = [];
+  for (const r of results) {
+    const done = rate(next, r.topicId, ratingFor(r.percent), day, day, at);
+    if (!done) continue;
+    before.push(done.before);
+    next = noteMistakes(done.doc, r.topicId, r.mistake ? [r.mistake] : [], day, at);
+  }
+  return { doc: next, before };
 }
 
 /** Moves what is too much for `day` to the days after it. */
