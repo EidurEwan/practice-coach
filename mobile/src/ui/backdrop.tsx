@@ -1,12 +1,13 @@
 import React, { useLayoutEffect, useMemo, useRef } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
-import Svg, { Circle as SvgCircle } from 'react-native-svg';
+import Svg, { Circle as SvgCircle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useNav } from '../nav/router';
 import { useStore } from '../store/store';
 import { useTheme } from '../theme/theme';
 import { Bridge, useDrawId } from './bridge';
 import { mixHex } from './controlShape';
 import { useTween } from './motion';
+import { UNDER_STRIP } from './topColour';
 
 /** Across and down as shares of the window, and a radius as a share of its shorter side. */
 type Spot = readonly [number, number, number];
@@ -64,6 +65,18 @@ export function Backdrop() {
         {drops.map((d, i) => (
           <SvgCircle key={i} cx={d.x} cy={d.y} r={d.r} fill={colours[i]} />
         ))}
+        {/* The strip above is one flat colour. The drops fade into it, or they would be cut off in a line. */}
+        {UNDER_STRIP ? (
+          <>
+            <Defs>
+              <LinearGradient id={`${id}strip`} x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor={t.c.bg} stopOpacity={1} />
+                <Stop offset="1" stopColor={t.c.bg} stopOpacity={0} />
+              </LinearGradient>
+            </Defs>
+            <Rect x={0} y={0} width={width} height={72} fill={`url(#${id}strip)`} />
+          </>
+        ) : null}
       </Svg>
     </View>
   );

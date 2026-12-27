@@ -27,6 +27,7 @@ import { PlusFlight } from './ui/plusFlight';
 import { Backdrop } from './ui/backdrop';
 import { BarGuide } from './ui/guide';
 import { SideNav, TabBar, useWide } from './ui/shell';
+import { useGround } from './ui/topColour';
 
 /**
  * The splash stays up until the fonts and the stored schedule are both in
@@ -72,6 +73,7 @@ function Themed({ ready }: { ready: boolean }) {
 function Shell({ ready }: { ready: boolean }) {
   const t = useTheme();
   const store = useStore();
+  useGround(t.c.bg);
 
   // Hand over on the frame the first screen is ready to paint, so the splash
   // cross-fades straight into content.

@@ -3,6 +3,7 @@ import { Animated, Easing, Platform, StyleSheet, TextInput, View, ViewProps } fr
 import { useTheme } from '../theme/theme';
 import { motion, NATIVE_DRIVER } from '../theme/tokens';
 import { forgetDrops } from '../ui/drops';
+import { Leaving } from '../ui/topColour';
 import { DRIFT, FADE, Side, sideOf } from './pageMoves';
 import { Route } from './router';
 
@@ -128,7 +129,7 @@ const PageView = memo(function PageView({ page, render, leaving, size }: { page:
         { opacity: page.opacity, transform: [{ translateX: page.x }] },
       ]}
     >
-      {render(page.route)}
+      <Leaving.Provider value={leaving}>{render(page.route)}</Leaving.Provider>
     </Animated.View>
   );
 });

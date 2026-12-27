@@ -12,6 +12,7 @@ import { mixHex } from '../ui/controlShape';
 import { useTween } from '../ui/motion';
 import { Press, Segmented, Txt } from '../ui/primitives';
 import { TitleBar, useWide } from '../ui/shell';
+import { useTopColour } from '../ui/topColour';
 
 type Mode = 'keep' | 'stop';
 
@@ -26,6 +27,7 @@ export function SkyScreen() {
 
 function SkyPage() {
   const t = useTheme();
+  useTopColour(t.c.bg);
   const nav = useNav();
   const insets = useSafeAreaInsets();
   const { doc, day } = useStore();

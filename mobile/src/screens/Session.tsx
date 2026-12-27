@@ -20,6 +20,7 @@ import { Close } from '../ui/icons';
 import { Field, Press, PrimaryButton, Row, Txt } from '../ui/primitives';
 import { fitWord, swollen } from '../ui/metaball';
 import { shareText } from '../ui/share';
+import { useTopColour } from '../ui/topColour';
 import { dropOf, isLong } from './Today';
 
 /** The four ratings in the order of their rows, and of the 1–4 keys. */
@@ -203,6 +204,7 @@ export function Frame({ queue, count, before, onStop, children }: Pick<Pieces, '
   const drops = useMemo(() => (bottom ? swollen(queue, { width: win.width, bottom }) : null), [bottom, ids, win.width]);
 
   const top = queue[0].key;
+  useTopColour(queue[0].color);
   useEffect(() => {
     scroll.current?.scrollTo({ y: 0, animated: false });
   }, [top]);

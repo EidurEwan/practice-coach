@@ -16,6 +16,7 @@ import { Strand } from '../ui/drops';
 import { Back, Chevron } from '../ui/icons';
 import { Disclose, LineItem, Press, PrimaryButton, Row, TextButton, Txt } from '../ui/primitives';
 import { Screen, TitleBar, useWide } from '../ui/shell';
+import { useTopColour } from '../ui/topColour';
 import { Arrive, SubjectDome, SubjectDrops, SubjectItem, useOpenedFrom } from '../ui/subjectDrops';
 import { EditSubjectSheet, NewSubjectSheet, TopicSheet } from './skillParts';
 
@@ -124,7 +125,8 @@ export function SubjectScreen({ id }: { id: string }) {
   const nav = useNav();
   const store = useStore();
   const insets = useSafeAreaInsets();
-  const width = useWindowDimensions().width - (useWide() ? space.side : 0);
+  const wide = useWide();
+  const width = useWindowDimensions().width - (wide ? space.side : 0);
   const from = useOpenedFrom(id);
   const grid = useGridPage();
   /** How deep the drop at the top hangs, from what is written in it. */
@@ -137,6 +139,7 @@ export function SubjectScreen({ id }: { id: string }) {
   const skill = doc.skills.find((s) => s.id === id && !s.archived_at);
   // Deleted or archived from here, or by another device while it was open.
   const missing = !skill;
+  useTopColour(skill && !wide ? t.hue(skill.hue_index) : null);
   useEffect(() => {
     if (missing) nav.go({ name: 'subjects' });
   }, [missing, nav]);

@@ -272,6 +272,15 @@ Other calls made while building:
   platform date picker. The pre-deadline window is a segmented control beside
   it rather than a static row.
 
+## On a phone's home screen
+
+`public/` is copied to the root of the web build: the page itself (`index.html`), the
+icons, and `manifest.json`. The icons are `assets/icon.png` made smaller. An iPhone reads
+the icon when the app is added and keeps it, so a new one shows only after adding it again.
+
+The strip behind the clock is painted by the phone. `src/ui/topColour.ts` keeps it the
+colour of whatever is at the top of the page.
+
 ## What running it on a device changed
 
 The browser preview cannot reach any of these — it has no hardware back button
