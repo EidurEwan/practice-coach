@@ -16,6 +16,7 @@ let mockStore: Partial<Store>;
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('../../nav/router', () => ({ useNav: () => mockNav }));
 jest.mock('../../store/store', () => ({ useStore: () => mockStore }));
+jest.mock('../../notify/schedule', () => ({}));
 jest.mock('../../sync/auth', () => ({ useAuth: () => ({ signedIn: false }) }));
 
 let tree: renderer.ReactTestRenderer | null = null;
@@ -104,6 +105,18 @@ describe('setup', () => {
     press('See today');
     expect(updateSettings).toHaveBeenCalledWith({ onboarded: true });
     expect(mockNav.look).toHaveBeenCalledWith(0);
+  });
+
+  it('asks for the exam, for the subject it is on', () => {
+    const updateSkill = jest.fn();
+    given(doc({ skills: [maths, { ...physics, target_date: '2026-12-10' }], settings: settings(false) }), { updateSkill });
+    show(<OnboardingScreen step={2} />);
+    expect(page()).toMatch(/Exam date\nIf you know it/);
+    press('Exam date');
+    press('20');
+    expect(updateSkill).toHaveBeenCalledWith('m', { target_date: '2026-08-20' });
+    show(<OnboardingScreen step={3} />);
+    expect(page()).toMatch(/Exam date\nThu 10 Dec/);
   });
 
   it('says what the list so far turns into', () => {

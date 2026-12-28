@@ -311,7 +311,7 @@ function place({ doc, now, breaks, back }: Scene, items: Item[], { min, done, lo
   };
   if (waiting.length) {
     const byId = new Map(waiting.map((i) => [i.topic.id, i]));
-    rest = byUrgency(doc, waiting.map((i) => ({ ...i.topic, due_on: i.due, arranged: undefined })), now).map((t) => byId.get(t.id)!);
+    rest = byUrgency(doc, waiting.map((i) => ({ ...i.topic, due_on: i.due, interval_days: i.interval, arranged: undefined })), now).map((t) => byId.get(t.id)!);
     if (back === now && min === now) {
       let room = roomOn(now) - done;
       rest = rest.filter((i) => {

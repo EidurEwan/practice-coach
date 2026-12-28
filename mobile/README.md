@@ -357,6 +357,9 @@ future days.
   test in a subject, and the Claude button in practice. The button copies or shares a
   prompt naming the topic, its skill, level and focus, and any topic mixed in. The app makes no request and
   holds no key.
+- **The estimate** (`src/engine/analytics.ts`) puts recall at 90% when a topic is due and lets it
+  fall along a power curve. A topic remembered after a longer wait than planned holds longer,
+  read from its reviews. The schedule itself does not use this.
 - **Grade prediction** (`src/engine/grade.ts`, same option) is for each subject with an exam
   ahead: the estimated recall on the day, times how the last three ratings went, times
   the topic's share of the exam. It is a range, for keeping on and for stopping today, and stays
@@ -370,7 +373,8 @@ future days.
 
 - **Short day** (Today, beside the headline) keeps the first two topics and any
   homework due by tomorrow. It is a date in the settings, so it ends by itself.
-- **Mistakes** (`src/engine/mistakes.ts`). A failed topic asks what went wrong. The
+- **Mistakes** (`src/engine/mistakes.ts`). A topic rated Failed or
+  Hard asks what went wrong. The
   answer comes back as an exercise, one a day, until it has stayed away twice. In
   the two weeks before an exam it is two a day, the most repeated first.
 - **Exam mode** (`src/engine/exams.ts`). A past exam says what counts most. A subject
@@ -401,6 +405,13 @@ The decisions live in `src/notify/reminders.ts`, which is pure and testable
 without a notification service; `src/notify/schedule.ts` is the only part that
 touches the OS, and it loads `expo-notifications` lazily so a build made before
 that module existed degrades to no reminders rather than to a white screen.
+
+**On the web** nothing can speak up while the app is closed, so a time to study goes in
+the phone's calendar instead: a daily event with an alert, from the last page of setup or
+Settings → Study time. The events are files in `public/calendar`, one for each half hour, written from
+`src/notify/calendar.ts` by `STUDY_EVENTS=write npx jest calendar`. They are part of the
+export, so `calendar/` has to be copied to the root with the rest of it. The event does not
+know the schedule: it comes on days off and on days with nothing due.
 
 Ratings, logs, undo and failures also answer in the hand (`src/ui/feedback.ts`).
 Clearing the last thing due gets a different feel from the rating before it.

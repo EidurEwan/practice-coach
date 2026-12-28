@@ -65,7 +65,7 @@ type Nav = {
   canGoBack: boolean;
   /** Which stop of the walk around the app is on, or null. */
   guide: number | null;
-  /** Opens the page of a stop and shows what it is for. Null ends the walk where it is. */
+  /** Opens the page of a stop and shows what it is for. Null ends the walk, and the day is on screen: halfway through it could be a page without a way back to it. */
   look: (step: number | null) => void;
 };
 
@@ -81,7 +81,7 @@ export function NavProvider({ initial, children }: { initial: Route; children: R
   }, []);
 
   const look = useCallback((step: number | null) => {
-    setState((s) => ({ stack: step === null ? s.stack : pushRoute(s.stack, { name: GUIDE[step].page }), guide: step }));
+    setState((s) => ({ stack: pushRoute(s.stack, { name: step === null ? 'today' : GUIDE[step].page }), guide: step }));
   }, []);
 
   const back = useCallback(() => {

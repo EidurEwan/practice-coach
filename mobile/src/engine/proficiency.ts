@@ -42,10 +42,35 @@ export function proficiencyOf(topic: Topic, reviews: Review[]): Proficiency {
   return { percent: percentAt(best), practised: true, slipping: bandFor(topic.interval_days).level < bandFor(best).level };
 }
 
-/** The average over some topics. One not practised yet counts as nothing. */
+/**
+ * The highest average these topics have had, one not practised yet counting as
+ * nothing. The average alone would fall with every new topic, so writing down
+ * what was covered in class would look like losing ground.
+ */
 export function proficiencyAcross(topics: Topic[], reviews: Review[]): number {
   if (!topics.length) return 0;
-  return Math.round(topics.reduce((sum, x) => sum + proficiencyOf(x, reviews).percent, 0) / topics.length);
+  const now = topics.reduce((sum, x) => sum + proficiencyOf(x, reviews).percent, 0) / topics.length;
+
+  const mine = new Map(topics.map((x) => [x.id, 0]));
+  const rated = reviews.filter((r) => mine.has(r.topic_id) && counts(r));
+  // A rating noted for an earlier day counts from when its topic was there.
+  const from = new Map(topics.map((x) => [x.id, x.created_at]));
+  const events = [...[...from].map(([id, at]) => ({ id, at, percent: 0 })), ...rated.map((r) => ({ id: r.topic_id, at: r.rated_at > from.get(r.topic_id)! ? r.rated_at : from.get(r.topic_id)!, percent: percentAt(r.next_interval) }))].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+
+  const there = new Set<string>();
+  let sum = 0;
+  let best = now;
+  events.forEach((e, i) => {
+    there.add(e.id);
+    const before = mine.get(e.id)!;
+    if (e.percent > before) {
+      sum += e.percent - before;
+      mine.set(e.id, e.percent);
+    }
+    // What happened at the same moment counts together.
+    if (events[i + 1]?.at !== e.at) best = Math.max(best, sum / there.size);
+  });
+  return Math.round(best);
 }
 
 /** How many OK ratings in a row take it to the next of the three strengths. Null at the top. */

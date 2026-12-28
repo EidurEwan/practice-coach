@@ -92,7 +92,7 @@ export function ProgressScreen() {
         <Unfold style={{ paddingBottom: 6 }}>
           {how ? (
             <Txt v="secondary" c={t.c.mut}>
-              Each time you rate a topic OK or Easy, it waits longer before it comes back. The longest wait it has earned is its proficiency: 10 days is 40%, five weeks is 60%, a year is 100%. It never goes down. A topic that no longer holds that long is marked as slipping.
+              Each time you rate a topic OK or Easy, it waits longer before it comes back. The longest wait it has earned is its proficiency: 10 days is 40%, five weeks is 60%, a year is 100%. A subject’s is the average of its topics. It never goes down, not even when you add new ones. A topic that no longer holds that long is marked as slipping.
             </Txt>
           ) : null}
         </Unfold>

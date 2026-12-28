@@ -9,6 +9,7 @@ import { useAuth } from '../sync/auth';
 import { DEFAULT_REMINDERS, ReminderPrefs, timeLabel } from '../notify/reminders';
 import { ACCOUNTS_ENABLED } from '../sync/availability';
 import { ask, tell } from '../ui/dialog';
+import { DEFAULT_STUDY_TIME, HAS_CALENDAR, openEvent } from '../notify/calendar';
 import { applyReminders, ensurePermission, loadPrefs, savePrefs } from '../notify/schedule';
 import { useTheme } from '../theme/theme';
 import { DEVICE, ON_DEVICE } from '../ui/copy';
@@ -20,9 +21,10 @@ import { Chevron } from '../ui/icons';
 import { Field, Press, PrimaryButton, Row, Segmented, TextButton, Toggle, Txt } from '../ui/primitives';
 import { Screen, Sheet, TitleBar } from '../ui/shell';
 import { Bento, useGrid, useGridPage } from '../ui/bento';
+import { StudyTime } from '../ui/StudyTime';
 import { Unfold } from '../ui/swap';
 
-type Open = 'capacity' | 'exam' | 'off' | 'theme' | null;
+type Open = 'capacity' | 'exam' | 'off' | 'time' | 'theme' | null;
 
 /** One setting: its name, what it does, and either a switch or its value to press. */
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
@@ -72,6 +74,33 @@ function Setting({ title, about, value, act, onPress, control, children }: {
       </Row>
       <Unfold style={{ paddingTop: 10, paddingBottom: 6 }}>{children}</Unfold>
     </View>
+  );
+}
+
+/** On the web a daily event in the calendar does what a reminder does on a phone. */
+function StudyTimeSetting({ saved, open, onToggle, onAdded }: { saved: ReminderPrefs; open: boolean; onToggle: () => void; onAdded: (p: ReminderPrefs) => void }) {
+  const t = useTheme();
+  const [time, setTime] = useState(saved.enabled ? saved.time : DEFAULT_STUDY_TIME);
+  const add = () => {
+    openEvent(time);
+    const next = { enabled: true, time };
+    void savePrefs(next);
+    onAdded(next);
+  };
+  return (
+    <Setting title="Study time" about="A daily event in your calendar, also on days off" value={saved.enabled ? timeLabel(saved.time) : 'Not set'} onPress={onToggle}>
+      {open ? (
+        <>
+          <StudyTime value={time} onChange={setTime} />
+          <PrimaryButton label="Add to calendar" onPress={add} style={{ marginTop: 12 }} />
+          {saved.enabled ? (
+            <Txt v="small" c={t.c.mut} style={{ marginTop: 8 }}>
+              To change the time, delete the old event in your calendar and add the new one.
+            </Txt>
+          ) : null}
+        </>
+      ) : null}
+    </Setting>
   );
 }
 
@@ -224,6 +253,9 @@ export function SettingsScreen() {
         </Group>
 
         <Group title="The app">
+        {HAS_CALENDAR ? (
+          <StudyTimeSetting key={String(loaded)} saved={reminders} open={open === 'time'} onToggle={toggle('time')} onAdded={setReminders} />
+        ) : (
         <Setting
           // Reading the saved setting is not a change, so the row starts afresh instead of moving.
           key={String(loaded)}
@@ -254,6 +286,7 @@ export function SettingsScreen() {
             </>
           ) : null}
         </Setting>
+        )}
 
         <Setting
           title="Appearance"

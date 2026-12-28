@@ -2,31 +2,31 @@ import { ExamRun, examRun, lastOn, setFor } from './arrange';
 import { bandFor } from './bands';
 import { addDays, dayOf, daysBetween, Day, weekStart } from './dates';
 import { activeTopics, skillById } from './plan';
+import { CURVE_GROWTH } from './genres';
 import { applyRating } from './schedule';
-import { Doc, Rating, Skill, Topic } from './types';
+import { Doc, Rating, Review, Skill, Topic } from './types';
 
 /**
  * What the Progress screen knows. Pure, like the rest of the engine.
  *
- * Recall is estimated with the forgetting curve the app already shows on its
- * cards, R(t) = exp(−t / S). The schedule sets each gap so the next review
- * lands while recall is still about 90%, so a topic's stability follows from
- * its current gap: S = gap / −ln 0.9. Nothing here is measured — no test of
- * memory is ever taken — so every figure it produces is labelled an estimate
- * where it is shown.
+ * The schedule sets each gap so the next review lands while recall is still
+ * about 90%, and that fixes where the forgetting curve starts from. Nothing here
+ * is measured, since no test of memory is ever taken, so every figure it produces
+ * is labelled an estimate where it is shown.
  */
 
 /** The recall the schedule aims to catch each review at. */
 export const TARGET_RECALL = 0.9;
 
-const LN_TARGET = -Math.log(TARGET_RECALL);
+/**
+ * Forgetting slows down as time goes by, so this is a power curve and not an
+ * exponential one, which has almost nothing left of a topic a few gaps late.
+ */
+const DECAY = 0.5;
+const BEND = Math.pow(TARGET_RECALL, -1 / DECAY) - 1;
 
-export function stabilityOf(intervalDays: number): number {
-  return Math.max(1, intervalDays) / LN_TARGET;
-}
-
-export function recall(daysSince: number, intervalDays: number): number {
-  return Math.exp(-Math.max(0, daysSince) / stabilityOf(intervalDays));
+export function recall(daysSince: number, gap: number): number {
+  return Math.pow(1 + (BEND * Math.max(0, daysSince)) / Math.max(1, gap), -DECAY);
 }
 
 /**
@@ -38,9 +38,30 @@ export function lastPractised(topic: Topic): Day {
   return topic.last_reviewed_at ? dayOf(topic.last_reviewed_at) : addDays(setFor(topic), -topic.interval_days);
 }
 
+/**
+ * How long a topic holds, in days: its gap, or more when it was remembered after
+ * a longer wait than was planned. The schedule does not count that, to be on the
+ * safe side, but an estimate without it is far too low for whoever misses days.
+ * Remembered after a wait, a topic holds for that wait grown the way the
+ * schedule grows a gap. Hard only shows that it held, and Failed starts again.
+ */
+export function heldFor(topic: Topic, reviews: Review[]): number {
+  const mine = reviews.filter((r) => r.topic_id === topic.id && r.rating !== 'pushed').sort((a, b) => (a.rated_at < b.rated_at ? -1 : a.rated_at > b.rated_at ? 1 : 0));
+  let held = 0;
+  // Studied by the day it was written down, at the latest.
+  let last = dayOf(topic.created_at);
+  for (const r of mine) {
+    const on = dayOf(r.rated_at);
+    const waited = Math.max(0, daysBetween(last, on));
+    held = r.rating === 'failed' ? r.next_interval : Math.max(held, r.next_interval, waited * (r.rating === 'hard' ? 1 : CURVE_GROWTH));
+    last = on;
+  }
+  return Math.max(topic.interval_days, held);
+}
+
 /** Estimated recall of one topic on `on`, if nothing more is done before then. */
-export function recallOn(topic: Topic, on: Day): number {
-  return recall(daysBetween(lastPractised(topic), on), topic.interval_days);
+export function recallOn(topic: Topic, reviews: Review[], on: Day): number {
+  return recall(daysBetween(lastPractised(topic), on), heldFor(topic, reviews));
 }
 
 /** A review the simulation expects: the day it happens and the gap it sets. */
@@ -84,13 +105,13 @@ function examOf(doc: Doc, topic: Topic, skill: Skill, today: Day): Exam | null {
  * Estimated recall at the start of `on` for a topic that keeps getting
  * reviewed on time — before that day's own review, so day 0 is the present.
  */
-function keepUpRecall(topic: Topic, reviews: SimReview[], on: Day): number {
+function keepUpRecall(topic: Topic, held: number, reviews: SimReview[], on: Day): number {
   let last: SimReview | null = null;
   for (const r of reviews) {
     if (r.day >= on) break;
     last = r;
   }
-  return last ? recall(daysBetween(last.day, on), last.interval) : recallOn(topic, on);
+  return last ? recall(daysBetween(last.day, on), Math.max(held, last.interval)) : recall(daysBetween(lastPractised(topic), on), held);
 }
 
 /** The gap a topic will have at the start of `on` if it keeps getting reviewed on time. */
@@ -113,10 +134,11 @@ export function futures(doc: Doc, topic: Topic, skill: Skill, today: Day, on: Da
   const going = activeTopics(doc, today).some((x) => x.id === topic.id);
   const reviews = going ? keepUp(topic, skill, today, until, examOf(doc, topic, skill, today)) : [];
   const practised = !!topic.last_reviewed_at;
+  const held = heldFor(topic, doc.reviews);
   return on.map((day) => {
-    const stop = { recall: practised ? recallOn(topic, day) : null, days: topic.interval_days };
+    const stop = { recall: practised ? recall(daysBetween(lastPractised(topic), day), held) : null, days: topic.interval_days };
     const met = practised || (reviews.length > 0 && reviews[0].day < day);
-    return { stop, keep: met ? { recall: keepUpRecall(topic, reviews, day), days: keepUpInterval(topic, reviews, day) } : stop };
+    return { stop, keep: met ? { recall: keepUpRecall(topic, held, reviews, day), days: keepUpInterval(topic, reviews, day) } : stop };
   });
 }
 
@@ -159,15 +181,15 @@ export type Outlook = {
 export function outlook(doc: Doc, today: Day, points: number[], skillId?: string | null): Outlook[] {
   const items = tracked(doc, today, skillId);
   const until = addDays(today, Math.max(0, ...points));
-  const sims = items.map(({ topic, skill }) => ({ topic, reviews: keepUp(topic, skill, today, until, examOf(doc, topic, skill, today)) }));
+  const sims = items.map(({ topic, skill }) => ({ topic, held: heldFor(topic, doc.reviews), reviews: keepUp(topic, skill, today, until, examOf(doc, topic, skill, today)) }));
 
   return points.map((days) => {
     const on = addDays(today, days);
     return {
       days,
       on,
-      keepRecall: mean(sims.map((s) => keepUpRecall(s.topic, s.reviews, on))),
-      stopRecall: mean(items.map(({ topic }) => recallOn(topic, on))),
+      keepRecall: mean(sims.map((s) => keepUpRecall(s.topic, s.held, s.reviews, on))),
+      stopRecall: mean(sims.map((s) => recall(daysBetween(lastPractised(s.topic), on), s.held))),
       keepBands: bandMix(sims.map((s) => keepUpInterval(s.topic, s.reviews, on))),
     };
   });
@@ -199,11 +221,20 @@ export type Summary = {
   recallNow: number | null;
 };
 
+/**
+ * What was logged as studied, without what was covered before its subject was here.
+ * Setup gives those topics earlier dates to plan them, not because of a known study day.
+ */
+function studied(doc: Doc) {
+  const since = new Map(doc.skills.map((s) => [s.id, dayOf(s.created_at)]));
+  return doc.log_entries.filter((e) => e.studied_on >= (since.get(e.skill_id) ?? ''));
+}
+
 /** Each local day with practice on it — a rating or a logged session. */
 function practiceDays(doc: Doc): Set<Day> {
   const days = new Set<Day>();
   for (const r of doc.reviews) if (r.rating !== 'pushed') days.add(dayOf(r.rated_at));
-  for (const e of doc.log_entries) days.add(e.studied_on);
+  for (const e of studied(doc)) days.add(e.studied_on);
   return days;
 }
 
@@ -220,7 +251,7 @@ export function summary(doc: Doc, today: Day): Summary {
     reviews30: recent.length,
     recallRate30: recent.length ? good / recent.length : null,
     practised30,
-    recallNow: topics.length ? mean(topics.map((t) => recallOn(t, today))) : null,
+    recallNow: topics.length ? mean(topics.map((t) => recallOn(t, doc.reviews, today))) : null,
   };
 }
 
@@ -232,7 +263,7 @@ export function activity(doc: Doc, today: Day, weeks: number): { day: Day; count
     const d = dayOf(r.rated_at);
     counts.set(d, (counts.get(d) ?? 0) + 1);
   }
-  for (const e of doc.log_entries) counts.set(e.studied_on, (counts.get(e.studied_on) ?? 0) + 1);
+  for (const e of studied(doc)) counts.set(e.studied_on, (counts.get(e.studied_on) ?? 0) + 1);
 
   const first = addDays(weekStart(today), -(weeks - 1) * 7);
   return Array.from({ length: weeks * 7 }, (_, i) => {
@@ -268,7 +299,7 @@ export function skillProgress(doc: Doc, today: Day, horizonDays: number): SkillP
     out.push({
       skill,
       topics: items.length,
-      recallNow: mean(items.map(({ topic }) => recallOn(topic, today))),
+      recallNow: mean(items.map(({ topic }) => recallOn(topic, doc.reviews, today))),
       bandsNow: bandMix(items.map(({ topic }) => topic.interval_days)),
       bandsLater: later.keepBands,
     });
@@ -285,7 +316,7 @@ export type Attention = { topic: Topic; skill: Skill; recall: number; why: strin
 export function needsAttention(doc: Doc, today: Day, n: number): Attention[] {
   return tracked(doc, today)
     .map(({ topic, skill }) => {
-      const r = recallOn(topic, today);
+      const r = recallOn(topic, doc.reviews, today);
       const late = daysBetween(topic.due_on, today);
       const why =
         topic.penalty < 1

@@ -1,6 +1,7 @@
 import {
   activity,
   bandMix,
+  heldFor,
   lastPractised,
   needsAttention,
   outlook,
@@ -49,8 +50,26 @@ describe('the memory model', () => {
 
   test('recall falls the longer a topic goes untouched', () => {
     const t = topic({ last_reviewed_at: null, due_on: DAY, interval_days: 10 });
-    expect(recallOn(t, DAY)).toBeCloseTo(TARGET_RECALL, 5);
-    expect(recallOn(t, addDays(DAY, 30))).toBeLessThan(recallOn(t, DAY));
+    expect(recallOn(t, [], DAY)).toBeCloseTo(TARGET_RECALL, 5);
+    expect(recallOn(t, [], addDays(DAY, 30))).toBeLessThan(recallOn(t, [], DAY));
+  });
+
+  test('late is not forgotten: a topic a few gaps late still has most of it left', () => {
+    expect(recall(30, 10)).toBeGreaterThan(0.75);
+    expect(recall(100, 10)).toBeLessThan(0.6);
+  });
+
+  test('remembering after a long wait counts, a miss starts again, and Hard only shows it held', () => {
+    const t = topic({ id: 't', interval_days: 10, created_at: new Date(`${addDays(DAY, -40)}T12:00:00`).toISOString(), last_reviewed_at: new Date(`${DAY}T12:00:00`).toISOString() });
+    const first = review('1', 'ok', addDays(DAY, -40));
+    expect(heldFor(t, [])).toBe(10);
+    expect(heldFor(t, [first, review('2', 'ok', DAY)])).toBeCloseTo(88);
+    expect(heldFor(t, [review('2', 'hard', DAY), first])).toBe(40);
+    expect(heldFor({ ...t, interval_days: 1 }, [first, { ...review('2', 'failed', DAY), next_interval: 1 }])).toBe(1);
+    expect(heldFor(t, [first, review('2', 'pushed', DAY)])).toBe(10);
+    // The wait before the first one counts from when it was written down.
+    expect(heldFor(t, [review('2', 'ok', addDays(DAY, -20))])).toBeCloseTo(44);
+    expect(recallOn(t, [first, review('2', 'ok', DAY)], addDays(DAY, 20))).toBeGreaterThan(recallOn(t, [], addDays(DAY, 20)));
   });
 });
 

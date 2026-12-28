@@ -147,26 +147,46 @@ function primaryFlag(flags: Flag[]): Flag | null {
 
 type Flagged = { topic: Topic; flags: Flag[]; daysLate: number };
 
+/** This close to its exam, a subject goes before the others. */
+const EXAM_FIRST = 7;
+
+/** Days to the exam when it is that close and the topic is on it, or null. */
+function examNear(doc: Doc, skill: Skill, topic: Topic, day: Day): number | null {
+  const target = targetOf(doc, skill);
+  const left = target && topic.exam_weight > 0 ? daysBetween(day, target) : -1;
+  return left >= 0 && left <= EXAM_FIRST ? left : null;
+}
+
 /**
- * Most urgent first. Among those with the same rank whose exam is close, the
+ * Most urgent first. An exam within the week comes before everything else, the
+ * nearest one first. After that, two days late is a lot for a topic that comes
+ * back daily and little for one that comes back monthly, so lateness is measured
+ * against the topic's own gap.
+ *
+ * Among those with the same rank whose exam is close, the
  * one that counts for more goes first. They trade the places they already have:
  * comparing them one way with each other and another way with the rest could go
  * round in a circle.
  */
 function sortUrgent<T extends Flagged>(doc: Doc, day: Day, items: T[]): T[] {
+  const skills = new Map(doc.skills.map((s) => [s.id, s]));
+  const exam = new Map(items.map((i) => [i.topic.id, examNear(doc, skills.get(i.topic.skill_id)!, i.topic, day) ?? Infinity]));
+  const late = (i: T) => i.daysLate / Math.max(1, i.topic.interval_days);
   const out = [...items].sort((a, b) => {
+    const [n, m] = [exam.get(a.topic.id)!, exam.get(b.topic.id)!];
+    if (n !== m) return n - m;
     const r = rankOf(a.flags) - rankOf(b.flags);
     if (r !== 0) return r;
-    if (a.daysLate !== b.daysLate) return b.daysLate - a.daysLate;
+    if (late(a) !== late(b)) return late(b) - late(a);
     const [x, y] = [setFor(a.topic), setFor(b.topic)];
     return x < y ? -1 : x > y ? 1 : 0;
   });
   const close = new Set(doc.skills.filter((s) => inDeadlineWindow(doc, s, day)).map((s) => s.id));
   if (!close.size) return out;
-  const places = new Map<number, number[]>();
+  const places = new Map<string, number[]>();
   out.forEach((i, at) => {
     if (!close.has(i.topic.skill_id)) return;
-    const rank = rankOf(i.flags);
+    const rank = `${exam.get(i.topic.id)} ${rankOf(i.flags)}`;
     places.set(rank, (places.get(rank) ?? []).concat(at));
   });
   for (const at of places.values()) {
@@ -248,8 +268,10 @@ function reasonsFor(
   if (moved === 'off') out.push('It was set for a day off, so it comes now.');
   if (moved === 'back') out.push('You were away, so it waited until today.');
 
+  const first = examNear(doc, skill, topic, day) !== null;
+  if (first && moved !== 'exam') out.push(`The exam is on ${formatShort(target!)}, so this subject goes first.`);
   if (flags.includes('overdue')) {
-    out.push(`It was due ${daysLate === 1 ? 'yesterday' : `${daysLate} days ago`}, and what has waited longest comes first.`);
+    out.push(`It was due ${daysLate === 1 ? 'yesterday' : `${daysLate} days ago`}${first ? '.' : ', so it comes before what is due today.'}`);
   }
   if (flags.includes('weak')) {
     out.push('It has been hard three times running, so it comes back sooner than the rest.');
@@ -260,7 +282,7 @@ function reasonsFor(
   }
   if (flags.includes('deadline')) {
     out.push(
-      moved === 'exam'
+      moved === 'exam' || first
         ? 'Practise with a clock and without notes, as in the exam.'
         : `The exam is on ${formatShort(target!)}, so practise with a clock and without notes.`,
     );

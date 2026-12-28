@@ -3,6 +3,9 @@ import { View } from 'react-native';
 import { detectGenre, GENRE_PLAIN } from '../engine/genres';
 import { coveredEarlier } from '../engine/schedule';
 import { useNav } from '../nav/router';
+import { DEFAULT_STUDY_TIME, HAS_CALENDAR, openEvent } from '../notify/calendar';
+import { timeLabel } from '../notify/reminders';
+import { savePrefs } from '../notify/schedule';
 import { nextHue } from '../store/rules';
 import { useStore } from '../store/store';
 import { useAuth } from '../sync/auth';
@@ -16,9 +19,10 @@ import { StepDots } from '../ui/beads';
 import { Strand } from '../ui/drops';
 import { Press, PrimaryButton, Row, TextButton, Txt } from '../ui/primitives';
 import { Screen } from '../ui/shell';
-import { EditSubjectSheet } from './skillParts';
+import { StudyTime } from '../ui/StudyTime';
+import { EditSubjectSheet, ExamRow } from './skillParts';
 
-/** Two questions, then the first day. How it all works was shown just before (see Tour). Step 1 asks for the subjects, and each has a step after that. */
+/** Two questions, then the first day. How it all works was shown just before (see Tour). Step 1 asks for the subjects, and each has a step after that. On the web a time to study comes last. */
 export function OnboardingScreen({ step }: { step: number }) {
   const nav = useNav();
   const store = useStore();
@@ -29,10 +33,13 @@ export function OnboardingScreen({ step }: { step: number }) {
   };
   const next = () => nav.go({ name: 'onboarding', step: step + 1 });
   if (step <= 1) return <Subjects onNext={next} onSkip={finish} onBack={nav.canGoBack ? nav.back : undefined} />;
-  return <Topics index={step - 2} onNext={(last) => (last ? finish() : next())} onBack={nav.back} />;
+  const subjects = store.doc.skills.filter((s) => !s.archived_at).length;
+  if (HAS_CALENDAR && step - 2 >= Math.max(1, subjects)) return <Time onNext={finish} onBack={nav.back} />;
+  return <Topics index={step - 2} onNext={(last) => (last && !HAS_CALENDAR ? finish() : next())} onBack={nav.back} />;
 }
 
-function Step({ n, title, about, onBack, children, footer }: { n: number; title: string; about: string; onBack?: () => void; children: React.ReactNode; footer: React.ReactNode }) {
+/** Without `n` it is not one of the two questions, and has no number. */
+function Step({ n, title, about, onBack, children, footer }: { n?: number; title: string; about: string; onBack?: () => void; children: React.ReactNode; footer: React.ReactNode }) {
   const t = useTheme();
   return (
     <View style={{ flex: 1 }}>
@@ -45,10 +52,12 @@ function Step({ n, title, about, onBack, children, footer }: { n: number; title:
               </Press>
             ) : null}
             {/* Two drops, fused once both steps are reached. */}
-            <StepDots step={n} />
-            <Txt v="secondary" c={t.c.mut}>
-              {`Step ${n} of 2`}
-            </Txt>
+            {n ? <StepDots step={n} /> : null}
+            {n ? (
+              <Txt v="secondary" c={t.c.mut}>
+                {`Step ${n} of 2`}
+              </Txt>
+            ) : null}
           </Row>
           <Txt v="screenTitle" accessibilityRole="header" style={{ marginTop: 14 }}>
             {title}
@@ -196,7 +205,7 @@ function Topics({ index, onNext, onBack }: { index: number; onNext: (last: boole
             {!all ? 'You can also add them later.' : today < all ? `${today} for today, ${all - today} for the days after` : `${all} for today`}
           </Txt>
           <PrimaryButton
-            label={after ? `Next: ${after.name}` : 'See today'}
+            label={after ? `Next: ${after.name}` : HAS_CALENDAR ? 'Next' : 'See today'}
             onPress={() => {
               add();
               onNext(!after);
@@ -213,11 +222,40 @@ function Topics({ index, onNext, onBack }: { index: number; onNext: (last: boole
               Already on your list.
             </Txt>
           ) : null}
+          <View style={{ marginTop: 14 }}>
+            <ExamRow key={skill.id} value={skill.target_date} onChange={(target_date) => store.updateSkill(skill.id, { target_date })} />
+          </View>
           <View style={{ marginTop: 8 }}>
             <AddedTopics entries={doc.log_entries.filter((e) => e.skill_id === skill.id).slice().reverse()} />
           </View>
         </>
       ) : null}
+    </Step>
+  );
+}
+
+/** A time that is the same every day, so that starting does not have to be decided either. */
+function Time({ onNext, onBack }: { onNext: () => void; onBack: () => void }) {
+  const [time, setTime] = useState(DEFAULT_STUDY_TIME);
+  const [added, setAdded] = useState(false);
+  const add = () => {
+    openEvent(time);
+    void savePrefs({ enabled: true, time });
+    setAdded(true);
+  };
+  return (
+    <Step
+      title={added ? `Every day at ${timeLabel(time)}` : 'When do you want to study?'}
+      about={added ? 'Save the event in your calendar, then come back here.' : 'It goes in your calendar as a daily event with an alert.'}
+      onBack={onBack}
+      footer={
+        <>
+          <PrimaryButton label={added ? 'See today' : 'Add to calendar'} onPress={added ? onNext : add} />
+          <TextButton label={added ? 'Open the event again' : 'Skip'} onPress={added ? add : onNext} />
+        </>
+      }
+    >
+      {added ? null : <StudyTime value={time} onChange={setTime} />}
     </Step>
   );
 }

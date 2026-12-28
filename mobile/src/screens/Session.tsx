@@ -45,8 +45,8 @@ export function SessionScreen({ more = false }: { more?: boolean }) {
   const [extra] = useState(() => (more ? oneMore(store.plan) : 0));
   /** An undone rating brings its topic straight back, wherever it now ranks. */
   const [pinned, setPinned] = useState<string | null>(null);
-  /** A miss asks what went wrong before moving on. `often` when it was the third in a row. */
-  const [weak, setWeak] = useState<{ id: string; title: string; skill: Skill; often: boolean } | null>(null);
+  /** Failed and Hard ask what went wrong before moving on. `often` when it was the third in a row. */
+  const [weak, setWeak] = useState<{ id: string; title: string; skill: Skill; often: boolean; missed: boolean } | null>(null);
   /** Homework or a mistake just done, so a slip can be taken back like a rating can. */
   const [handed, setHanded] = useState<{ title: string; now: string; undo: () => void } | null>(null);
   /** The sheet over the card: Claude for a topic, or how a practice exam went. */
@@ -87,7 +87,7 @@ export function SessionScreen({ more = false }: { more?: boolean }) {
     if (lastOne) finished();
     else tapped();
     if (mistakes) store.noteMistakes(item.topic.id, mistakes);
-    if (!mistakes?.length && (result?.weakened || rating === 'failed')) setWeak({ id: item.topic.id, title: item.topic.title, skill: item.skill, often: !!result?.weakened });
+    if (!mistakes?.length && (rating === 'failed' || rating === 'hard')) setWeak({ id: item.topic.id, title: item.topic.title, skill: item.skill, often: !!result?.weakened, missed: rating === 'failed' });
   };
 
   const homeworkDone = (s: HomeworkStep) => {
@@ -182,6 +182,7 @@ export function SessionScreen({ more = false }: { more?: boolean }) {
         title={weak.title}
         skill={weak.skill}
         often={weak.often}
+        missed={weak.missed}
         onDone={(sub) => {
           if (sub && weak.often) store.updateTopic(weak.id, { sub_skill: sub });
           if (sub) store.noteMistakes(weak.id, [sub]);
@@ -681,7 +682,7 @@ function ExamCard({ step, onDone, onLater }: { step: ExamStep; onDone: () => voi
 
 /* ------------------------------------------------------------ after a miss */
 
-function WhichPart({ title, skill, often, onDone }: { title: string; skill: Skill; often: boolean; onDone: (sub: string | null) => void }) {
+function WhichPart({ title, skill, often, missed, onDone }: { title: string; skill: Skill; often: boolean; missed: boolean; onDone: (sub: string | null) => void }) {
   const [sub, setSub] = useState('');
   const save = () => onDone(sub.trim() || null);
   return (
@@ -691,7 +692,7 @@ function WhichPart({ title, skill, often, onDone }: { title: string; skill: Skil
       </Upper>
       <Lower question={often ? 'Which part went wrong?' : 'What went wrong?'}>
         <Field value={sub} onChangeText={setSub} name={often ? 'Which part went wrong?' : 'What went wrong?'} placeholder={often ? 'The step where you get stuck' : 'Lost a sign when expanding'} onSubmitEditing={save} />
-        <PrimaryButton label={sub.trim() ? 'Save and carry on' : 'Not sure, carry on'} onPress={save} style={{ marginTop: 10, marginBottom: 8 }} />
+        <PrimaryButton label={sub.trim() ? 'Save and carry on' : missed || often ? 'Not sure, carry on' : 'Nothing, carry on'} onPress={save} style={{ marginTop: 10, marginBottom: 8 }} />
       </Lower>
     </>
   );

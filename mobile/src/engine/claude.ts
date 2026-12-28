@@ -15,7 +15,8 @@ const MISTAKE = '<what went wrong, at most 12 words>';
 
 /** How a round of practice has to end, so the app can read it. */
 export const ENDING = [
-  'When we are finished, end with these lines and nothing after them. The result is Failed, Hard, OK or Easy.',
+  'When we are finished, end with these lines, written exactly like this, each on its own line and nothing after them.',
+  'The result is one word: Failed (could not do it), Hard (slow, or needed a hint), OK or Easy.',
   'RESULT: <result>',
   `MISTAKE: ${MISTAKE}`,
   'Write one MISTAKE line for each different mistake, at most three, and none if there were none.',
@@ -73,12 +74,36 @@ export const markExamMessage = (skill: Skill, topics: Topic[]): string =>
 
 /* ---------------------------------------------------------------- answers */
 
-/** Without the marks a chat adds around a line. */
-const lines = (text: string) => text.split(/\r?\n/).map((l) => l.replace(/[*_`]{1,3}/g, '').replace(/^[\s>•-]+/, '').trim());
+/** A row of a table as "first: last". The names of the topics may stand between the two. */
+const row = (line: string) => {
+  const cells = line.split('|').map((c) => c.trim()).filter(Boolean);
+  return line.trim().startsWith('|') && cells.length > 1 ? `${cells[0].replace(/:$/, '')}: ${cells[cells.length - 1]}` : line;
+};
+
+/** Without the marks a chat adds around a line, and with each answer on a line of its own. */
+const lines = (text: string) =>
+  text.split(/\r?\n/).flatMap((l) =>
+    row(l.replace(/[*_`]{1,3}/g, ''))
+      .replace(/^[\s>•#-]+/, '')
+      .replace(/(\S)\s+(?=(?:RESULT|EXAM|MISTAKE(?:\s*\d+)?|TOPIC\s*\d+[^:]*):)/g, '$1\n')
+      .split('\n')
+      .map((x) => x.trim()),
+  );
+
+/** Formulas as they would be typed. */
+const plain = (text: string) =>
+  text
+    .replace(/\\[dt]?frac\{([^{}]*)\}\{([^{}]*)\}/g, '$1/$2')
+    .replace(/\$([^$]+)\$/g, '$1')
+    .replace(/\\[()[\]]/g, '')
+    .replace(/\\(?:cdot|times)\s*/g, '·')
+    .replace(/\\(?:left|right)/g, '')
+    .replace(/\\([a-z]+)/gi, '$1')
+    .replace(/[{}]/g, '');
 
 /** What a mistake line says. The example in the message, sent back as it was, says nothing. */
 const said = (text: string): string | null => {
-  const clean = text.trim().replace(/\s+/g, ' ').slice(0, MISTAKE_LENGTH);
+  const clean = plain(text).trim().replace(/\s+/g, ' ').slice(0, MISTAKE_LENGTH);
   return !clean || clean.startsWith('<') || /^(none|no mistakes?|n\/a)\.?$/i.test(clean) ? null : clean;
 };
 
@@ -89,30 +114,52 @@ export function readWork(text: string): WorkReply | null {
   let rating: Rating | null = null;
   const mistakes: string[] = [];
   for (const l of lines(text)) {
-    const r = /^result\s*:\s*(failed|hard|ok|okay|easy)\s*\.?$/i.exec(l);
+    // One word, and then nothing or a remark. "Hard to say" and "OK or Easy" are no result.
+    const r = /^result\s*:\s*<?(failed|hard|okay|ok|easy)>?(?:$|\s*[.;:!(–—-]|,(?!\s*(?:failed|hard|ok|easy)))/i.exec(l);
     if (r) rating = (r[1].toLowerCase() === 'okay' ? 'ok' : r[1].toLowerCase()) as Rating;
-    const m = /^mistake\s*:\s*(.+)$/i.exec(l);
+    const m = /^mistake\s*\d*\s*:\s*(.+)$/i.exec(l);
     const what = m && said(m[1]);
     if (what && !mistakes.includes(what)) mistakes.push(what);
   }
   return rating ? { rating, mistakes: mistakes.slice(0, 3) } : null;
 }
 
-export type ExamReply = { name: string | null; topics: Map<string, number>; mistakes: Map<string, string> };
+/** `unread` is how many topics had a line that made no sense. */
+export type ExamReply = { name: string | null; topics: Map<string, number>; mistakes: Map<string, string>; unread: number };
 
-/** A number for each topic: points in a past exam, or the share that was right. Null when there are none. */
-export function readExam(text: string, topics: Topic[]): ExamReply | null {
-  const out: ExamReply = { name: null, topics: new Map(), mistakes: new Map() };
+const NUMBER = '(\\d+(?:[.,]\\d+)?)';
+const AMOUNT = new RegExp(`^(?:(?:about|around|roughly|approximately|ca\\.?|[~≈])\\s*)?${NUMBER}(?:\\s*(?:/|out of|of)\\s*${NUMBER})?\\s*(%|percent|points?|pts?|p|marks?)?\\s*(?:$|[.,;(–—]|-(?!\\s*\\d))`, 'i');
+const num = (s: string) => Number(s.replace(',', '.'));
+
+/** "80%", "25 points" or "8/10". For a share, points alone say nothing without the most there was to get. */
+function amount(text: string, share: boolean): number | null {
+  const a = AMOUNT.exec(text);
+  if (!a) return null;
+  const [, got, most, unit] = a;
+  if (!share) return num(got);
+  if (most) return num(most) ? (100 * num(got)) / num(most) : null;
+  return !unit || /^[%p]/i.test(unit) && !/^p(?:oint|t|$)/i.test(unit) ? num(got) : null;
+}
+
+/** A number for each topic: points in a past exam, or with `share` the percent that was right. Null when there are none. */
+export function readExam(text: string, topics: Topic[], share = false): ExamReply | null {
+  const out: ExamReply = { name: null, topics: new Map(), mistakes: new Map(), unread: 0 };
+  const unread = new Set<string>();
   for (const l of lines(text)) {
     const name = /^exam\s*:\s*(.+)$/i.exec(l);
     if (name && !name[1].startsWith('<')) out.name = name[1].trim().slice(0, 60);
-    const t = /^topic\s*(\d+)[^:]*:\s*(\d+(?:[.,]\d+)?)\s*(?:%|points?|p)?\s*\.?$/i.exec(l);
+    const t = /^topic\s*(\d+)[^:]*:\s*(.+)$/i.exec(l);
     const topic = t && topics[Number(t[1]) - 1];
-    if (t && topic) out.topics.set(topic.id, Number(t[2].replace(',', '.')));
+    if (t && topic) {
+      const n = amount(t[2], share);
+      if (n === null) unread.add(topic.id);
+      else out.topics.set(topic.id, n);
+    }
     const m = /^mistake\s*(\d+)[^:]*:\s*(.+)$/i.exec(l);
     const on = m && topics[Number(m[1]) - 1];
     const what = m && said(m[2]);
     if (on && what) out.mistakes.set(on.id, what);
   }
+  out.unread = [...unread].filter((id) => !out.topics.has(id)).length;
   return out.topics.size ? out : null;
 }

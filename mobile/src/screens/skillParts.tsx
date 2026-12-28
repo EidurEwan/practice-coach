@@ -61,6 +61,25 @@ function KindPicker({ genre, kind, onGenre, onKind }: { genre: Genre; kind: Phys
   );
 }
 
+/** One row that asks for the exam. Nothing has to be set. */
+export function ExamRow({ value, onChange }: { value: Day | null; onChange: (d: Day | null) => void }) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={{ borderBottomWidth: 1, borderBottomColor: t.c.line }}>
+      <Opens label="Exam date" value={value ? formatWithYear(value) : 'If you know it'} open={open} onToggle={() => setOpen((o) => !o)}>
+        <ExamDate
+          value={value}
+          onChange={(d) => {
+            onChange(d);
+            setOpen(false);
+          }}
+        />
+      </Opens>
+    </View>
+  );
+}
+
 function ExamDate({ value, onChange }: { value: Day | null; onChange: (d: Day | null) => void }) {
   const t = useTheme();
   const { day } = useStore();
@@ -454,7 +473,7 @@ function TopicDetail({ topic, skill, onDone }: { topic: Topic; skill: Skill; onD
         <Txt v="small" c={t.c.mut}>
           {known.slipping ? 'It has been slipping. ' : ''}
           {next ? `${next.oks} OK ${next.oks === 1 ? 'rating' : 'ratings in a row'} from “${next.name}”.` : 'As strong as it gets. Each review keeps it there.'}
-          {doc.settings.claude_questions && known.practised && lastPractised(topic) < day ? ` The chance that you remember it today is about ${Math.round(recallOn(topic, day) * 100)}%.` : ''}
+          {doc.settings.claude_questions && known.practised && lastPractised(topic) < day ? ` The chance that you remember it today is about ${Math.round(recallOn(topic, doc.reviews, day) * 100)}%.` : ''}
         </Txt>
       </View>
       {exam && exam >= day ? (

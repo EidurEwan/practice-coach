@@ -89,6 +89,23 @@ test('a failed topic asks what went wrong, also on the last one', () => {
   expect(mockNav.go).toHaveBeenCalledWith({ name: 'today' });
 });
 
+test('Hard asks too, and it takes one tap to go on', () => {
+  set(doc({ skills: [maths], topics: [due('a')] }));
+  open(() => <SessionScreen />);
+  press('Hard');
+  expect(page()).toContain('What went wrong?');
+  press('Nothing, carry on');
+  expect(live.topics[0].mistakes).toEqual([]);
+  expect(mockNav.go).toHaveBeenCalledWith({ name: 'today' });
+});
+
+test('OK and Easy ask nothing', () => {
+  set(doc({ skills: [maths], topics: [due('a'), due('b')] }));
+  open(() => <SessionScreen />);
+  press('OK');
+  expect(page()).not.toContain('What went wrong?');
+});
+
 test('a mistake is an exercise, and a slip can be undone', () => {
   set(doc({ skills: [maths], topics: [due('a', { due_on: '2026-09-01', mistakes: [{ ...mistake, clean: 1 }] }), due('b')] }));
   open(() => <SessionScreen />);

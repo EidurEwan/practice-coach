@@ -39,6 +39,16 @@ const Lead = ({ title, children }: { title: string; children: React.ReactNode })
   );
 };
 
+/** Part of an answer that made no sense. Said, so that nothing is left out in silence. */
+function Unread({ n }: { n: number }) {
+  const t = useTheme();
+  return (
+    <Txt v="small" c={t.c.mut} style={{ marginBottom: 10 }}>
+      {`${n === 1 ? 'One topic' : `${n} topics`} in it could not be read and ${n === 1 ? 'is' : 'are'} left out. Ask Claude to write ${n === 1 ? 'it' : 'them'} as the message says.`}
+    </Txt>
+  );
+}
+
 /* ------------------------------------------------------- a topic's work */
 
 type WorkProps = { topic: Topic; skill: Skill; questions: string; onSave: (reply: WorkReply) => void };
@@ -114,7 +124,7 @@ function Results({ skill, onSave }: ResultProps) {
   const [reply, setReply] = useState('');
   const [wrong, setWrong] = useState<string[]>([]);
   const claude = doc.settings.claude_questions;
-  const read = useMemo(() => readExam(reply, topics), [reply, topics]);
+  const read = useMemo(() => readExam(reply, topics, true), [reply, topics]);
   const save = () =>
     onSave(
       read
@@ -131,6 +141,7 @@ function Results({ skill, onSave }: ResultProps) {
           <Handoff message={markExamMessage(skill, topics)} reply={reply} onReply={setReply} problem={read ? null : 'There are no TOPIC lines in it. Ask Claude for them and paste that.'} />
         </View>
       ) : null}
+      {read?.unread ? <Unread n={read.unread} /> : null}
       {read
         ? topics
             .filter((x) => read.topics.has(x.id))
