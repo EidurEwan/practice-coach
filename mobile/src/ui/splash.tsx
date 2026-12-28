@@ -5,7 +5,7 @@ import { useTheme } from '../theme/theme';
 import { useDrawId } from './bridge';
 import { Art, handOver } from './drops';
 import { LINE } from './pourShape';
-import { GATHER, SPLASH_HOLD, splashDrops, WORD, WORD_AT } from './splashShape';
+import { GATHER, SPLASH_HOLD, splashDrops, splashStays, WORD, WORD_AT } from './splashShape';
 
 /** Takes away the logo the page came with. Whatever is drawn after it has to be there already. */
 export function clearPageSplash() {
@@ -18,9 +18,10 @@ const sinceOpened = () => globalThis.performance?.now?.() ?? SPLASH_HOLD;
 /**
  * Takes over from the logo on the page, runs its drops together, and leaves the
  * one that is left to the first screen, which grows its own out of it. `pour`
- * when that screen has a list for it to run out over.
+ * when that screen has a list for it to run out over. Until `ready` it holds the logo,
+ * so that nothing on that screen changes just after it has opened.
  */
-export function Splash({ pour, onDone }: { pour: boolean; onDone: () => void }) {
+export function Splash({ ready, pour, onDone }: { ready: boolean; pour: boolean; onDone: () => void }) {
   const t = useTheme();
   const id = useDrawId();
   const { width, height } = useWindowDimensions();
@@ -28,17 +29,23 @@ export function Splash({ pour, onDone }: { pour: boolean; onDone: () => void }) 
   const latest = useRef({ width, height, pour, onDone, still: t.reduceMotion });
   latest.current = { width, height, pour, onDone, still: t.reduceMotion };
 
+  const mounted = useRef(Date.now());
+  const frame = useRef(0);
+  const started = useRef(false);
+
   useLayoutEffect(clearPageSplash, []);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
   useEffect(() => {
-    let frame = 0;
+    if (started.current) return;
     const start = () => {
+      started.current = true;
       if (latest.current.still) return latest.current.onDone();
       const at = Date.now();
       const step = () => {
         const now = Math.min(1, (Date.now() - at) / GATHER);
         setP(now);
         if (now < 1) {
-          frame = requestAnimationFrame(step);
+          frame.current = requestAnimationFrame(step);
           return;
         }
         const { width: w, height: h, pour: pours, onDone: done } = latest.current;
@@ -47,12 +54,9 @@ export function Splash({ pour, onDone }: { pour: boolean; onDone: () => void }) 
       };
       step();
     };
-    const wait = setTimeout(start, Math.max(0, SPLASH_HOLD - sinceOpened()));
-    return () => {
-      clearTimeout(wait);
-      cancelAnimationFrame(frame);
-    };
-  }, []);
+    const wait = setTimeout(start, splashStays(ready, sinceOpened(), Date.now() - mounted.current));
+    return () => clearTimeout(wait);
+  }, [ready]);
 
   return (
     <View accessible accessibilityLabel="Interval" style={StyleSheet.absoluteFill}>

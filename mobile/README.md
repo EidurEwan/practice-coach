@@ -402,6 +402,10 @@ one to the first screen, whose scene grows the day out of it (`handOver` in `src
 finished day it runs out over the list. Changed the logo? `SPLASH=write npx jest splash` puts
 the new drawing in the page. With reduced motion the logo is simply replaced.
 
+The logo stays while things load: the fonts, what is stored on the device, and, when signed
+in, the first sync, so the day does not change just after it has opened. It waits for that
+sync at most `SPLASH_MOST`, and not at all when signed out or offline.
+
 ## Reminders and feedback
 
 A schedule that rebuilds itself every morning is no use if nothing says so, so

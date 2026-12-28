@@ -19,7 +19,7 @@ import { TodayScreen } from './screens/Today';
 import { TourScreen } from './screens/Tour';
 import { PlanScreen } from './screens/Plan';
 import { StoreProvider, useStore } from './store/store';
-import { AuthProvider } from './sync/auth';
+import { AuthProvider, useAuth } from './sync/auth';
 import { ThemeProvider, useTheme } from './theme/theme';
 import { Boundary } from './ui/Boundary';
 import { useReminders } from './notify/useReminders';
@@ -37,7 +37,8 @@ import { useGround } from './ui/topColour';
 /**
  * The logo stays up until the fonts and the stored schedule are both in hand:
  * on the web the one in the page, on a phone the system's. Then `Splash` takes
- * over from it and turns it into the first screen.
+ * over from it, waits a moment for what other devices have changed, and turns
+ * it into the first screen.
  */
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 SplashScreen.setOptions({ fade: true, duration: 220 });
@@ -109,6 +110,9 @@ function Shell({ ready }: { ready: boolean }) {
 /** The app opens once. Anything that draws it all afresh later goes straight in. */
 let opened = false;
 
+/** Only where it is certain. A sync that is tried anyway takes its time to give up. */
+const offline = () => typeof navigator !== 'undefined' && navigator.onLine === false;
+
 /** The world behind the pages, which comes up behind the logo. */
 function Behind({ still }: { still: boolean }) {
   const [on, setOn] = useState(still);
@@ -125,6 +129,7 @@ function Routes() {
   const t = useTheme();
   const nav = useNav();
   const store = useStore();
+  const { caughtUp } = useAuth();
 
   // What is scheduled has to follow what is due, or it starts telling lies.
   useReminders();
@@ -151,7 +156,7 @@ function Routes() {
       <Behind still={stage !== 'logo'} />
       <StatusBar style={t.dark || onColour || route.name === 'sky' ? 'light' : 'dark'} />
       {stage === 'logo' ? (
-        <Splash pour={route.name === 'today' && !stepsFor(store.doc, store.plan).length} onDone={() => setStage(t.reduceMotion ? 'open' : 'opening')} />
+        <Splash ready={caughtUp || offline()} pour={route.name === 'today' && !stepsFor(store.doc, store.plan).length} onDone={() => setStage(t.reduceMotion ? 'open' : 'opening')} />
       ) : (
         <>
           {chrome && wide ? (

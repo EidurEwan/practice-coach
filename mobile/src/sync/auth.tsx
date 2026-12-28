@@ -19,6 +19,8 @@ export type Auth = {
   email: string | null;
   signedIn: boolean;
   sync: SyncState;
+  /** What the account has is here, or there is nothing to wait for: signed out, or it could not be reached. */
+  caughtUp: boolean;
   appleAvailable: boolean;
 
   signIn: (email: string, password: string) => Promise<void>;
@@ -83,6 +85,8 @@ function requireClient() {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const store = useStore();
   const [session, setSession] = useState<Session | null>(null);
+  /** Whether anyone is signed in is known. */
+  const [checked, setChecked] = useState(!supabase);
   const [sync, setSync] = useState<SyncState>({
     status: isConfigured ? 'idle' : 'off',
     at: null,
@@ -105,7 +109,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    supabase.auth
+      .getSession()
+      .then(({ data }) => setSession(data.session))
+      .catch(() => undefined)
+      .finally(() => setChecked(true));
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => data.subscription.unsubscribe();
   }, []);
@@ -171,6 +179,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => s.remove();
   }, []);
 
+  const caughtUp = checked && (!session || store.loadFailed || !!sync.at || sync.status === 'error');
+
   const value = useMemo<Auth>(
     () => ({
       configured: isConfigured,
@@ -178,6 +188,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: session?.user?.email ?? null,
       signedIn: !!session,
       sync,
+      caughtUp,
       appleAvailable,
 
       async signIn(email, password) {
@@ -244,7 +255,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         runner.current?.request(0);
       },
     }),
-    [appleAvailable, session, sync],
+    [appleAvailable, caughtUp, session, sync],
   );
 
   return (

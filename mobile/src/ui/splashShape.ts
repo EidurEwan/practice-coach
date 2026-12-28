@@ -9,6 +9,11 @@ import { Drop } from './metaball';
 
 /** The logo is up at least this long from when the app was opened, so it can be seen. */
 export const SPLASH_HOLD = 900;
+/** It waits for what the account has at most this long from when the app itself was there. */
+export const SPLASH_MOST = 2000;
+/** How much longer the logo stays, from how long ago the app was opened and the splash took over. */
+export const splashStays = (ready: boolean, opened: number, tookOver: number) =>
+  Math.max(0, SPLASH_HOLD - opened, ready ? 0 : SPLASH_MOST - tookOver);
 /** The three drops running together into one. */
 export const GATHER = 520;
 
