@@ -8,7 +8,8 @@ let ground: string | null = null;
 let over: { color: string }[] = [];
 
 /**
- * The colour behind the clock when the web app is opened from a home screen. The
+ * The colour behind the clock when the web app is opened from a home screen icon
+ * that was added before the page ran up behind it, or before iOS 26. The
  * phone paints that strip itself, from `theme-color` or from the page's background
  * depending on its version, so both are kept the same.
  */
@@ -44,5 +45,5 @@ export function useTopColour(color: string | null) {
   }, [color, leaving]);
 }
 
-/** Opened from an iPhone's home screen, where the page starts under a strip in one flat colour. */
+/** Opened from an iPhone's home screen. The page starts under a strip in one flat colour if the top inset is 0. */
 export const UNDER_STRIP = Platform.OS === 'web' && typeof navigator !== 'undefined' && (navigator as { standalone?: boolean }).standalone === true;

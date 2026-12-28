@@ -8,6 +8,7 @@ import { Bridge, useDrawId } from './bridge';
 import { mixHex } from './controlShape';
 import { useTween } from './motion';
 import { UNDER_STRIP } from './topColour';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /** Across and down as shares of the window, and a radius as a share of its shorter side. */
 type Spot = readonly [number, number, number];
@@ -36,6 +37,9 @@ export function Backdrop() {
   const id = useDrawId();
   const { name } = useNav().route;
   const { width, height } = useWindowDimensions();
+  // With the page running up behind the clock there is no strip, and the drops go all the way.
+  const { top } = useSafeAreaInsets();
+  const strip = UNDER_STRIP && top === 0;
   const { skills } = useStore().doc;
   const colours = useMemo(() => {
     const hues = skills.filter((s) => !s.archived_at).map((s) => s.hue_index);
@@ -66,7 +70,7 @@ export function Backdrop() {
           <SvgCircle key={i} cx={d.x} cy={d.y} r={d.r} fill={colours[i]} />
         ))}
         {/* The strip above is one flat colour. The drops fade into it, or they would be cut off in a line. */}
-        {UNDER_STRIP ? (
+        {strip ? (
           <>
             <Defs>
               <LinearGradient id={`${id}strip`} x1="0" y1="0" x2="0" y2="1">

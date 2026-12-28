@@ -282,8 +282,10 @@ Other calls made while building:
 icons, and `manifest.json`. The icons are `assets/icon.png` made smaller. An iPhone reads
 the icon when the app is added and keeps it, so a new one shows only after adding it again.
 
-The strip behind the clock is painted by the phone. `src/ui/topColour.ts` keeps it the
-colour of whatever is at the top of the page.
+Opened from the home screen, the page runs up behind the clock (`black-translucent`). iOS
+keeps that setting from when the icon was added. An older icon, and any before iOS 26, has
+a strip painted by the phone instead, and `src/ui/topColour.ts` keeps it the colour of
+whatever is at the top of the page.
 
 Upright, the page uses the whole screen (`viewport-fit=cover`), and the pages keep clear of
 the notch and the home indicator with `useSafeAreaInsets`. Sideways it does not: the notch

@@ -28,12 +28,16 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Interval" />
     <!--
-      Not "black-translucent": its clock is always white, which cannot be read on the
-      light background. The bar takes the page's colour instead: `theme-color` on some
-      versions of iOS, the background of the page on others. Both are set here for the
-      first moment, and by src/ui/topColour.ts from then on.
+      The page runs up behind the clock. iOS keeps this from when the icon was added, so
+      an older icon still has a strip up there, which src/ui/topColour.ts colours.
+      Before iOS 26 the clock over a page is always white and could not be read on the
+      light background, so there the strip stays.
     -->
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <script>
+      if (/iPhone|iPad/.test(navigator.userAgent) && Number(/Version\/(\d+)/.exec(navigator.userAgent)?.[1]) < 26)
+        document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content = 'default';
+    </script>
     <meta name="theme-color" content="#eceffb" />
     <script>
       // As it is set in the app, which has not started yet. If that cannot be read, as the phone is.
