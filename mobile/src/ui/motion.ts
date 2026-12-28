@@ -16,6 +16,9 @@ export const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t +
 /** Arrives a touch too far and settles back, the way a drop does. */
 export const wobble = (t: number) => 1 + 2.2 * (t - 1) ** 3 + 1.2 * (t - 1) ** 2;
 
+/** Shoots past its place, comes back a little short of it, and rests. For the opening only. */
+export const bounce = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - (1 - t) * Math.exp(-3.6 * t) * Math.cos(2.2 * Math.PI * t));
+
 type Pair = { from: Blob; to: Blob; leaving: boolean };
 export type BlobRules = {
   /** Where a new blob starts. By default at its own place, with no size. */

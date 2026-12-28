@@ -21,7 +21,16 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="theme-color" content="#eceffb" />
     <script>
-      if (matchMedia('(prefers-color-scheme: dark)').matches) document.querySelector('meta[name="theme-color"]').content = '#0f151d';
+      // As it is set in the app, which has not started yet. If that cannot be read, as the phone is.
+      (() => {
+        let choice = 'system';
+        try {
+          choice = JSON.parse(localStorage.getItem('interval:v3')).doc.settings.theme;
+        } catch {}
+        if (choice === 'light' || (choice !== 'dark' && !matchMedia('(prefers-color-scheme: dark)').matches)) return;
+        document.documentElement.classList.add('dark');
+        document.querySelector('meta[name="theme-color"]').content = '#0f151d';
+      })();
     </script>
 
     <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
@@ -32,11 +41,26 @@
         height: 100%;
         background-color: #eceffb;
       }
-      @media (prefers-color-scheme: dark) {
-        html,
-        body {
-          background-color: #0f151d;
-        }
+      html.dark,
+      .dark body {
+        background-color: #0f151d;
+      }
+      /* The logo until the app is there. src/ui/splash.tsx draws the same one and takes this away. */
+      #splash {
+        position: fixed;
+        inset: 0;
+        background-color: #eceffb;
+        color: #16202e;
+      }
+      .dark #splash {
+        background-color: #0f151d;
+        color: #f2f5f8;
+      }
+      #splash svg {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        overflow: visible;
       }
       /* These styles disable body scrolling if you are using <ScrollView> */
       body {
@@ -58,5 +82,6 @@
     </noscript>
     <!-- The root element for your Expo app. -->
     <div id="root"></div>
+    <!-- splash --><div id="splash" aria-hidden="true"><svg width="1" height="1"><g transform="translate(42.35 -48) scale(1.1)"><defs><linearGradient id="l0" gradientUnits="userSpaceOnUse" x1="-29.698484809834994" y1="29.698484809834994" x2="-52.11452628926352" y2="52.11452628926352"><stop offset="0" stop-color="#2f5bd0"/><stop offset="1" stop-color="#0f7061"/></linearGradient><linearGradient id="l1" gradientUnits="userSpaceOnUse" x1="-78.1476419469748" y1="39.82638407460175" x2="-99.44931180734186" y2="27.32323002612543"><stop offset="0" stop-color="#0f7061"/><stop offset="1" stop-color="#873a76"/></linearGradient></defs><path d="M-41.57 5.99C-40.13 15.96 -44.71 25.73 -54.78 26.01L-26.01 54.78C-25.73 44.71 -15.96 40.13 -5.99 41.57Z" fill="url(#l0)"/><path d="M-64.66 28.11C-71.72 31.02 -79.64 29.17 -81.72 21.83L-95.60 45.48C-88.18 43.72 -82.71 49.73 -81.80 57.31Z" fill="url(#l1)"/><path d="M-119.00 27.00A19.00 19.00 0 0 1 -100.00 8.00A19.00 19.00 0 0 1 -81.00 27.00V27.00A19.00 19.00 0 0 1 -100.00 46.00A19.00 19.00 0 0 1 -119.00 27.00Z" fill="url(#l1)"/><path d="M-82.00 54.00A28.00 28.00 0 0 1 -54.00 26.00A28.00 28.00 0 0 1 -26.00 54.00V54.00A28.00 28.00 0 0 1 -54.00 82.00A28.00 28.00 0 0 1 -82.00 54.00Z" fill="url(#l0)"/><path d="M-42.00 0.00A42.00 42.00 0 0 1 0.00 -42.00A42.00 42.00 0 0 1 42.00 0.00V0.00A42.00 42.00 0 0 1 0.00 42.00A42.00 42.00 0 0 1 -42.00 0.00Z" fill="#2f5bd0"/></g><path transform="translate(0 82)" fill="currentColor" d="M-63.9 -20.25H-58.31V0H-63.9ZM-55.89 -15.42H-50.35L-49.35 -9.26V0H-54.86V-10.1ZM-43.68 -15.88Q-41.47 -15.88 -39.9 -14.98Q-38.34 -14.09 -37.51 -12.47Q-36.69 -10.85 -36.69 -8.64V0H-42.2V-7.83Q-42.2 -9.56 -43.07 -10.48Q-43.95 -11.39 -45.6 -11.39Q-46.73 -11.39 -47.58 -10.91Q-48.43 -10.42 -48.89 -9.53Q-49.35 -8.64 -49.35 -7.42L-51.05 -8.32Q-50.73 -10.77 -49.68 -12.46Q-48.62 -14.15 -47.08 -15.01Q-45.54 -15.88 -43.68 -15.88ZM-35.45 -11.34V-13.74L-32.32 -15.01L-29.95 -19.57H-26.81V-15.42H-20.33V-11.34H-26.81V-6.8Q-26.81 -5.13 -26.14 -4.46Q-25.46 -3.78 -23.68 -3.78Q-22.55 -3.78 -21.67 -3.98Q-20.79 -4.18 -20.06 -4.51V-0.35Q-20.87 -0.05 -22.2 0.19Q-23.52 0.43 -24.92 0.43Q-27.49 0.43 -29.12 -0.35Q-30.76 -1.13 -31.54 -2.61Q-32.32 -4.08 -32.32 -6.05V-11.34ZM-9.03 0.43Q-11.84 0.43 -14.04 -0.59Q-16.24 -1.62 -17.51 -3.47Q-18.78 -5.32 -18.78 -7.78Q-18.78 -10.18 -17.56 -12Q-16.35 -13.82 -14.23 -14.85Q-12.11 -15.88 -9.43 -15.88Q-6.65 -15.88 -4.69 -14.67Q-2.74 -13.47 -1.67 -11.29Q-0.6 -9.1 -0.6 -6.13H-14.32V-9.45H-3.71L-5.52 -8.29Q-5.63 -9.48 -6.11 -10.3Q-6.6 -11.12 -7.39 -11.56Q-8.19 -11.99 -9.3 -11.99Q-10.51 -11.99 -11.38 -11.5Q-12.24 -11.02 -12.73 -10.17Q-13.21 -9.31 -13.21 -8.18Q-13.21 -6.72 -12.55 -5.71Q-11.89 -4.7 -10.61 -4.16Q-9.33 -3.62 -7.46 -3.62Q-5.76 -3.62 -4.07 -4.06Q-2.39 -4.51 -1.01 -5.32V-1.81Q-2.6 -0.73 -4.64 -0.15Q-6.68 0.43 -9.03 0.43ZM0.77 -15.42H6.38L7.3 -9.91V0H1.79V-10.23ZM14.54 -15.66V-10.96Q13.73 -11.12 13.01 -11.19Q12.29 -11.26 11.7 -11.26Q10.51 -11.26 9.51 -10.79Q8.52 -10.31 7.91 -9.23Q7.3 -8.15 7.3 -6.34L6.25 -7.64Q6.46 -9.31 6.9 -10.79Q7.33 -12.26 8.07 -13.41Q8.81 -14.55 9.92 -15.21Q11.03 -15.88 12.62 -15.88Q13.08 -15.88 13.56 -15.82Q14.05 -15.77 14.54 -15.66ZM26.06 -2.62 24.17 -2.65 29.51 -15.42H35.4L28.19 0H21.9L14.69 -15.42H20.79ZM50.62 0 49.92 -5.56 50.65 -7.7 49.92 -9.83 50.62 -15.42H56.34L55.37 -7.72L56.34 0ZM51.92 -7.7Q51.54 -5.26 50.42 -3.43Q49.3 -1.59 47.58 -0.58Q45.87 0.43 43.68 0.43Q41.41 0.43 39.7 -0.58Q37.98 -1.59 37.01 -3.44Q36.04 -5.29 36.04 -7.7Q36.04 -10.15 37.01 -11.99Q37.98 -13.82 39.7 -14.85Q41.41 -15.88 43.68 -15.88Q45.87 -15.88 47.58 -14.86Q49.3 -13.85 50.43 -12.03Q51.57 -10.21 51.92 -7.7ZM41.63 -7.7Q41.63 -6.56 42.1 -5.67Q42.58 -4.78 43.41 -4.28Q44.25 -3.78 45.33 -3.78Q46.46 -3.78 47.46 -4.28Q48.46 -4.78 49.22 -5.67Q49.97 -6.56 50.35 -7.7Q49.97 -8.86 49.22 -9.75Q48.46 -10.64 47.46 -11.15Q46.46 -11.66 45.33 -11.66Q44.25 -11.66 43.41 -11.15Q42.58 -10.64 42.1 -9.75Q41.63 -8.86 41.63 -7.7ZM58.74 -20.79H64.28V0H58.74Z"/></svg></div><!-- /splash -->
   </body>
 </html>

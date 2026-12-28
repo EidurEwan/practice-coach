@@ -388,6 +388,14 @@ Mistakes are saved on their topic and exams on their subject, because the server
 refuses collections it does not know and rows over 16 KB. Hence the limits on how
 many of each are kept.
 
+## Opening
+
+The logo is part of `public/index.html`, so it is there before the app has loaded.
+`src/ui/splash.tsx` draws the same one over it, runs its three drops into one, and leaves that
+one to the first screen, whose scene grows the day out of it (`handOver` in `src/ui/drops.tsx`). On a
+finished day it runs out over the list. Changed the logo? `SPLASH=write npx jest splash` puts
+the new drawing in the page. With reduced motion the logo is simply replaced.
+
 ## Reminders and feedback
 
 A schedule that rebuilds itself every morning is no use if nothing says so, so

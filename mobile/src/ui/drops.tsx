@@ -6,7 +6,7 @@ import { motion, NATIVE_DRIVER } from '../theme/tokens';
 import { useDrawId } from './bridge';
 import { mixHex, tintOf } from './controlShape';
 import { blendEnds, Drop, dropPath, joint, jointPath, mix, neckLine, outlines, pair } from './metaball';
-import { useFades } from './motion';
+import { bounce, useFades } from './motion';
 import { LINE, pourAt, pourMs, Spot } from './pourShape';
 import { dropAt, give, Grab, settled as isStill, still, swing, Swing, tucked } from './sway';
 
@@ -85,9 +85,24 @@ export function Art({ drops, id, width, line = LINE }: { drops: Drop[]; id: stri
  * one screen into the next instead of being swapped for another.
  */
 let live = 0;
-let carried: { drops: Drop[]; at: number; pours?: boolean } | null = null;
+/** `opening` when it is the splash that left them. Those are placed in the window, and the first screen takes a while to be drawn. */
+let carried: { drops: Drop[]; at: number; pours?: boolean; opening?: boolean } | null = null;
 /** Whether a scene that has just gone left its drops for the next one. */
-const waiting = () => !!carried?.drops.length && Date.now() - carried.at < 120;
+const waiting = () => !!carried?.drops.length && Date.now() - carried.at < (carried.opening ? 3000 : 120);
+/** Known by its name, because it becomes the first drop of the day whatever that is. */
+const OPENING = 'opening';
+const OPEN_MS = 1250;
+/** Each drop follows the one it hangs from by this much. */
+const BEHIND = 70;
+/** Grows with a bounce. It overshoots its place by less than its size, or it would jump into the headline. */
+function opened(from: Drop, to: Drop, index: number, ms: number): Drop {
+  const e = bounce((ms - index * BEHIND) / OPEN_MS);
+  const place = mix(from, to, e > 1 ? 1 + (e - 1) * 0.35 : e);
+  return { ...place, r: Math.max(0, from.r + (to.r - from.r) * e), color: mixHex(from.color, to.color, Math.min(1, e)) };
+}
+export function handOver(drop: Drop, pour: boolean) {
+  carried = { drops: [{ ...drop, key: OPENING }], at: Date.now(), pours: pour, opening: true };
+}
 /** For a page that has faded out: its drops went with it, and the next scene must not wait for them. */
 export function forgetDrops() {
   carried = null;
@@ -132,7 +147,7 @@ export function DropScene({ drops, width, asked, pour, play, onLead }: { drops: 
   const [shown, setShown] = useState<Drop[]>([]);
   const now = useRef<Drop[]>([]);
   const started = useRef(false);
-  const run = useRef<{ pairs: { from: Drop; to: Drop }[]; at: number; ms: number } | null>(null);
+  const run = useRef<{ pairs: { from: Drop; to: Drop }[]; at: number; ms: number; opening: boolean } | null>(null);
   const frame = useRef(0);
   const view = useRef<View>(null);
   const pouring = useRef(pour);
@@ -207,8 +222,11 @@ export function DropScene({ drops, width, asked, pour, play, onLead }: { drops: 
   useLayoutEffect(() => {
     live += 1;
     if (carried && waiting()) {
-      started.current = true;
-      draw(carried.drops);
+      const box = carried.opening ? view.current?.getBoundingClientRect?.() : null;
+      if (box || !carried.opening) {
+        started.current = true;
+        draw(box ? carried.drops.map((d) => ({ ...d, x: d.x - box.x - width / 2, y: d.y - box.y })) : carried.drops);
+      }
     }
     carried = null;
     return () => {
@@ -229,13 +247,16 @@ export function DropScene({ drops, width, asked, pour, play, onLead }: { drops: 
 
     const travel = (ms: number) => {
       cancelAnimationFrame(frame.current);
-      run.current = { pairs: pair(now.current, drops), at: Date.now(), ms };
+      // The logo's drops have just run into this one, and it goes on at that speed.
+      const opening = now.current[0]?.key === OPENING;
+      if (drops.length) now.current = now.current.map((d) => (d.key === OPENING ? { ...d, key: drops[0].key } : d));
+      run.current = { pairs: pair(now.current, drops), at: Date.now(), ms: opening ? OPEN_MS + drops.length * BEHIND : ms, opening };
       const step = () => {
         const r = run.current;
         if (!r) return;
         const p = Math.min(1, (Date.now() - r.at) / r.ms);
         if (p < 1) {
-          draw(r.pairs.map((x) => mix(x.from, x.to, ease(p))));
+          draw(r.pairs.map((x, i) => (r.opening ? opened(x.from, x.to, i, Date.now() - r.at) : mix(x.from, x.to, ease(p)))));
           frame.current = requestAnimationFrame(step);
         } else {
           run.current = null;

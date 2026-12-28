@@ -31,6 +31,8 @@ export class Boundary extends React.Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
+    // The logo would lie over what is said here.
+    if (typeof document !== 'undefined') document.getElementById('splash')?.remove();
     console.error('Interval crashed while rendering', error, info.componentStack);
   }
 

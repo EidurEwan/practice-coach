@@ -106,9 +106,11 @@ function Next() {
         </Screen>
       </View>
       {account ? (
-        <Footer>
-          <TextButton label="I already have an account" onPress={() => nav.go({ name: 'account', from: 'onboarding', step: 'welcome' })} />
-        </Footer>
+        <Settle>
+          <Footer>
+            <TextButton label="I already have an account" onPress={() => nav.go({ name: 'account', from: 'onboarding', step: 'welcome' })} />
+          </Footer>
+        </Settle>
       ) : null}
     </View>
   );

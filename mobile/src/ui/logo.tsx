@@ -12,7 +12,7 @@ import { Row, Txt } from './primitives';
  * back. The images in `assets` are this same drawing (see `assets/logo.svg`).
  * None of them has an outline: the drops on the pages do, the logo does not.
  */
-const DROPS: Drop[] = [
+export const MARK: Drop[] = [
   { key: 'large', color: HUES[0], x: 0, y: 0, r: 42, stretch: 0 },
   { key: 'middle', color: HUES[1], x: -54, y: 54, r: 28, stretch: 0, cling: 45 },
   { key: 'small', color: HUES[2], x: -100, y: 27, r: 19, stretch: 0, cling: 45 },
@@ -25,7 +25,7 @@ export function Mark({ height }: { height: number }) {
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Svg width={(height * BOX.width) / BOX.height} height={height} viewBox={`${BOX.x} ${BOX.y} ${BOX.width} ${BOX.height}`}>
-        <Art drops={DROPS} id={id} width={4 * BOX.width} line={0} />
+        <Art drops={MARK} id={id} width={4 * BOX.width} line={0} />
       </Svg>
     </View>
   );

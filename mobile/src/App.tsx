@@ -1,11 +1,12 @@
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect } from 'react';
-import { View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Pages } from './nav/Pages';
 import { NavProvider, Route, showsTabs, useNav } from './nav/router';
+import { stepsFor } from './engine/session';
 import { AccountScreen } from './screens/Account';
 import { AddScreen } from './screens/Add';
 import { OnboardingScreen } from './screens/Onboarding';
@@ -27,12 +28,16 @@ import { PlusFlight } from './ui/plusFlight';
 import { Backdrop } from './ui/backdrop';
 import { BarGuide } from './ui/guide';
 import { SideNav, TabBar, useWide } from './ui/shell';
+import { Settle } from './ui/drops';
+import { useTween } from './ui/motion';
+import { Splash } from './ui/splash';
+import { motion } from './theme/tokens';
 import { useGround } from './ui/topColour';
 
 /**
- * The splash stays up until the fonts and the stored schedule are both in
- * hand, so the app opens once rather than flashing an empty background and
- * then animating everything in from nothing.
+ * The logo stays up until the fonts and the stored schedule are both in hand:
+ * on the web the one in the page, on a phone the system's. Then `Splash` takes
+ * over from it and turns it into the first screen.
  */
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 SplashScreen.setOptions({ fade: true, duration: 220 });
@@ -75,8 +80,7 @@ function Shell({ ready }: { ready: boolean }) {
   const store = useStore();
   useGround(t.c.bg);
 
-  // Hand over on the frame the first screen is ready to paint, so the splash
-  // cross-fades straight into content.
+  // On the frame our own splash is ready to paint, so the system's fades into it.
   useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(() => undefined);
   }, [ready]);
@@ -102,6 +106,21 @@ function Shell({ ready }: { ready: boolean }) {
   );
 }
 
+/** The app opens once. Anything that draws it all afresh later goes straight in. */
+let opened = false;
+
+/** The world behind the pages, which comes up behind the logo. */
+function Behind({ still }: { still: boolean }) {
+  const [on, setOn] = useState(still);
+  useEffect(() => setOn(true), []);
+  const shown = useTween(on ? 1 : 0, 600);
+  return (
+    <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: shown }]}>
+      <Backdrop />
+    </View>
+  );
+}
+
 function Routes() {
   const t = useTheme();
   const nav = useNav();
@@ -112,6 +131,15 @@ function Routes() {
   const { route } = nav;
   const wide = useWide();
   const insets = useSafeAreaInsets();
+  /** The logo, then the first screen growing out of it, then the app as it always is. */
+  const [stage, setStage] = useState<'logo' | 'opening' | 'open'>(opened ? 'open' : 'logo');
+  useEffect(() => {
+    if (stage !== 'opening') return;
+    opened = true;
+    // The bar comes up with the words, once the drop is nearly there.
+    const id = setTimeout(() => setStage('open'), motion.swell * 0.55);
+    return () => clearTimeout(id);
+  }, [stage]);
   const inSession = route.name === 'session';
   const chrome = route.name !== 'onboarding' && route.name !== 'tour' && route.name !== 'account' && !inSession;
 
@@ -120,43 +148,53 @@ function Routes() {
 
   return (
     <View style={{ flex: 1, flexDirection: 'row', backgroundColor: t.c.bg }}>
-      <Backdrop />
+      <Behind still={stage !== 'logo'} />
       <StatusBar style={t.dark || onColour || route.name === 'sky' ? 'light' : 'dark'} />
-      {chrome && wide ? <SideNav /> : null}
+      {stage === 'logo' ? (
+        <Splash pour={route.name === 'today' && !stepsFor(store.doc, store.plan).length} onDone={() => setStage(t.reduceMotion ? 'open' : 'opening')} />
+      ) : (
+        <>
+          {chrome && wide ? (
+            <Settle still={stage !== 'opening'} style={{ flexDirection: 'row' }}>
+              <SideNav />
+            </Settle>
+          ) : null}
 
-      <View style={{ flex: 1 }}>
-      {/*
-        Work that is on screen but not on disk is the one thing the app must
-        never keep quiet about — it looks saved, and it is gone on the next
-        launch. This says so while the copy is still recoverable.
-      */}
-      {store.saveError ? (
-        <View style={{ marginHorizontal: 20, marginTop: insets.top + 12, padding: 14, borderRadius: 16, backgroundColor: t.c.redT }}>
-          <Txt v="secondary" c={t.c.red}>
-            The last change could not be saved to this device, so it may not survive a restart. Export from Settings to
-            keep a copy.
-          </Txt>
-        </View>
-      ) : null}
+          <View style={{ flex: 1 }}>
+          {/*
+            Work that is on screen but not on disk is the one thing the app must
+            never keep quiet about — it looks saved, and it is gone on the next
+            launch. This says so while the copy is still recoverable.
+          */}
+          {store.saveError ? (
+            <View style={{ marginHorizontal: 20, marginTop: insets.top + 12, padding: 14, borderRadius: 16, backgroundColor: t.c.redT }}>
+              <Txt v="secondary" c={t.c.red}>
+                The last change could not be saved to this device, so it may not survive a restart. Export from Settings to
+                keep a copy.
+              </Txt>
+            </View>
+          ) : null}
 
-      {/* Losing the schedule is the one failure worth interrupting for. */}
-      {store.loadError ? (
-        <View style={{ marginHorizontal: 20, marginTop: insets.top + 12, padding: 14, borderRadius: 16, backgroundColor: t.c.redT }}>
-          <Txt v="secondary" c={t.c.red}>
-            {store.loadFailed
-              ? 'Could not read what is stored on this device, so Interval has started empty. Nothing has been overwritten. Sign in to restore from a backup, or reinstall to start again.'
-              : store.loadError}
-          </Txt>
-        </View>
-      ) : null}
+          {/* Losing the schedule is the one failure worth interrupting for. */}
+          {store.loadError ? (
+            <View style={{ marginHorizontal: 20, marginTop: insets.top + 12, padding: 14, borderRadius: 16, backgroundColor: t.c.redT }}>
+              <Txt v="secondary" c={t.c.red}>
+                {store.loadFailed
+                  ? 'Could not read what is stored on this device, so Interval has started empty. Nothing has been overwritten. Sign in to restore from a backup, or reinstall to start again.'
+                  : store.loadError}
+              </Txt>
+            </View>
+          ) : null}
 
-      <Pages route={route} pageKey={nav.key} render={page} />
+          <Pages route={route} pageKey={nav.key} render={page} />
 
-      {wide ? null : <TabBar shown={showsTabs(route) || nav.guide !== null} />}
-      {wide ? null : <BarGuide />}
-      </View>
+          {wide ? null : <TabBar shown={stage === 'open' && (showsTabs(route) || nav.guide !== null)} />}
+          {wide ? null : <BarGuide />}
+          </View>
 
-      <PlusFlight />
+          <PlusFlight />
+        </>
+      )}
     </View>
   );
 }
