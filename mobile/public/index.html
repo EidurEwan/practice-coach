@@ -3,7 +3,22 @@
   <head>
     <meta charset="utf-8" />
     <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <!-- "cover": the whole screen, also around the notch and the home indicator. The pages leave room for those themselves. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
+    <script>
+      // Upright only. Sideways the notch would stand over the menu, so there the phone keeps the page beside it.
+      (() => {
+        const turn = globalThis.screen?.orientation;
+        if (!turn?.addEventListener) return;
+        const view = document.querySelector('meta[name="viewport"]');
+        const upright = view.content;
+        const fit = () => {
+          view.content = turn.type.startsWith('landscape') ? upright.replace('cover', 'auto') : upright;
+        };
+        turn.addEventListener('change', fit);
+        fit();
+      })();
+    </script>
     <title>%WEB_TITLE%</title>
 
     <!-- On a phone's home screen. The paths carry `experiments.baseUrl` from app.json. -->

@@ -285,6 +285,10 @@ the icon when the app is added and keeps it, so a new one shows only after addin
 The strip behind the clock is painted by the phone. `src/ui/topColour.ts` keeps it the
 colour of whatever is at the top of the page.
 
+Upright, the page uses the whole screen (`viewport-fit=cover`), and the pages keep clear of
+the notch and the home indicator with `useSafeAreaInsets`. Sideways it does not: the notch
+would stand over the menu. `public/index.html` switches between the two.
+
 ## What running it on a device changed
 
 The browser preview cannot reach any of these — it has no hardware back button

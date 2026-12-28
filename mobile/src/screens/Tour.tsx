@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { backIn } from '../engine/dates';
 import { newTopicDefaults, previewRatings } from '../engine/schedule';
 import { Rating, Topic } from '../engine/types';
@@ -59,10 +60,11 @@ function Next() {
   const { seen, leave } = useLeave();
   const { page, r } = useDropSize();
   const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const queue = useQueue();
   const account = ACCOUNTS_ENABLED && !seen;
   const [box, setBox] = useState<{ y: number; height: number } | null>(null);
-  const floor = height - (account ? 72 : 16);
+  const floor = height - insets.bottom - (account ? 72 : 16);
   const scale = box ? Math.max(0.5, Math.min(TAIL_MOST, (floor - box.y - box.height - 16) / TAIL_DEPTH)) : 1;
   const drops = useMemo(() => (box ? hanging(queue, { top: box.y, height: box.height, r, scale }) : null), [box, queue, r, scale]);
   const short = height < 700;
