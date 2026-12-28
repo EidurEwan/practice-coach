@@ -8,8 +8,8 @@ let ground: string | null = null;
 let over: { color: string }[] = [];
 
 /**
- * The colour behind the clock when the web app is opened from a home screen icon
- * that was added before the page ran up behind it, or before iOS 26. The
+ * The colour behind the clock when the web app is opened from a home screen and iOS
+ * starts the page under a strip instead of running it up behind the clock. The
  * phone paints that strip itself, from `theme-color` or from the page's background
  * depending on its version, so both are kept the same.
  */

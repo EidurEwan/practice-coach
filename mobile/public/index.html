@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
     <!-- "cover": the whole screen, also around the notch and the home indicator. The pages leave room for those themselves. -->
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <script>
       // Upright only. Sideways the notch would stand over the menu, so there the phone keeps the page beside it.
       (() => {
@@ -13,7 +13,8 @@
         const view = document.querySelector('meta[name="viewport"]');
         const upright = view.content;
         const fit = () => {
-          view.content = turn.type.startsWith('landscape') ? upright.replace('cover', 'auto') : upright;
+          const content = turn.type.startsWith('landscape') ? upright.replace('cover', 'auto') : upright;
+          if (view.content !== content) view.content = content;
         };
         turn.addEventListener('change', fit);
         fit();
@@ -28,16 +29,11 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Interval" />
     <!--
-      The page runs up behind the clock. iOS keeps this from when the icon was added, so
-      an older icon still has a strip up there, which src/ui/topColour.ts colours.
-      Before iOS 26 the clock over a page is always white and could not be read on the
-      light background, so there the strip stays.
+      No apple-mobile-web-app-status-bar-style, on purpose: iOS decides from "cover" above
+      whether the page runs up behind the clock, and picks a clock that can be read on it.
+      "black-translucent" gave a flat strip on iOS 26. iOS keeps what was here when the icon
+      was added. Where there is a strip, src/ui/topColour.ts colours it.
     -->
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <script>
-      if (/iPhone|iPad/.test(navigator.userAgent) && Number(/Version\/(\d+)/.exec(navigator.userAgent)?.[1]) < 26)
-        document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').content = 'default';
-    </script>
     <meta name="theme-color" content="#eceffb" />
     <script>
       // As it is set in the app, which has not started yet. If that cannot be read, as the phone is.
