@@ -32,8 +32,10 @@ const page = () =>
     .filter((n) => !n.children.some((c) => typeof c !== 'string'))
     .map((n) => n.children.join(''))
     .join('\n');
+/** An answer is an icon, so it is found by its name: "OK. What it means. Back in 6 days". */
+const named = (name: unknown, label: string) => typeof name === 'string' && (name === label || name.startsWith(`${label}. `));
 const press = (label: string) => {
-  const hit = tree!.root.findAll((n) => typeof n.props.onPress === 'function' && n.findAll((x) => x.children.length === 1 && x.children[0] === label).length > 0);
+  const hit = tree!.root.findAll((n) => typeof n.props.onPress === 'function' && (named(n.props.accessibilityLabel, label) || n.findAll((x) => x.children.length === 1 && x.children[0] === label).length > 0));
   act(() => hit[hit.length - 1].props.onPress());
 };
 /** Nothing that saves is here, so anything that tries to fails the test. */

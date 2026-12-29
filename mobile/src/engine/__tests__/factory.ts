@@ -13,6 +13,7 @@ export function skill(over: Partial<Skill> = {}): Skill {
     genre: 'reasoning' as Genre,
     physical_kind: null as PhysicalKind | null,
     hue_index: 0,
+    icon: null,
     level: null,
     target_date: null,
     calibration: 1,

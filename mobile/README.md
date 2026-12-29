@@ -90,6 +90,11 @@ week up to the last one will be (`src/engine/weeks.ts`). That is an estimate: it
 takes every answer to be OK, and brings topics round before their exam as
 `arrange` does.
 
+**Icons** stand in for words where they can. All of them are in `src/ui/iconPaths.ts`, as paths
+on a 24 by 24 square. A subject's icon follows from its name, in English or Icelandic
+(`src/ui/subjectIcon.ts`), and can be changed under Edit (`skill.icon`, null while it follows the name).
+A control that is only an icon always has an `accessibilityLabel`.
+
 **Subjects** shows each subject as a circle, bigger the more topics it has. It
 opens to its topics by how well they hold: Shaky, Getting there or Strong, the
 five bands read as three (`strengthOf`). It can be edited, paused, archived or deleted.
@@ -377,7 +382,8 @@ future days.
 
 ## Short day, mistakes, exam mode and Claude
 
-- **Short day** (Today, beside the headline) keeps the first two topics and any
+- **Short day** has no button since the icons came in (the engine and store still have it:
+  `settings.short_on`, `setShortDay`). It keeps the first two topics and any
   homework due by tomorrow. It is a date in the settings, so it ends by itself.
 - **Mistakes** (`src/engine/mistakes.ts`). A topic rated Failed or
   Hard asks what went wrong. The

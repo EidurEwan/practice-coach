@@ -2,9 +2,10 @@ import React, { useEffect, useImperativeHandle, useLayoutEffect, useRef, useStat
 import { Animated, Easing, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 import { useTheme } from '../theme/theme';
-import { motion, NATIVE_DRIVER } from '../theme/tokens';
+import { motion, NATIVE_DRIVER, ON_HUE } from '../theme/tokens';
 import { useDrawId } from './bridge';
 import { mixHex, tintOf } from './controlShape';
+import { IconMark, IconName } from './icon';
 import { blendEnds, Drop, dropPath, joint, jointPath, mix, neckLine, outlines, pair } from './metaball';
 import { bounce, useFades } from './motion';
 import { LINE, pourAt, pourMs, Spot } from './pourShape';
@@ -23,12 +24,11 @@ export type { StrandRow } from './strand';
  */
 export function Art({ drops, id, width, line = LINE }: { drops: Drop[]; id: string; width: number; line?: number }) {
   const lines = outlines(drops, line, width);
-  const pairs = drops.slice(1).map((b, i) => {
-    const a = drops[i];
-    // By the one behind only: when a drop divides, what lies over the last one changes name and not colour.
-    return { a, b, key: b.key, j: joint(a, b, undefined, b.cling), ends: blendEnds(a, b, drops[i + 2]) };
-  });
-  const fades = useFades(Object.fromEntries(pairs.map((p) => [p.key, !!p.j])));
+  // By the one behind only: when a drop divides, what lies over the last one changes name and not colour.
+  const joints = drops.slice(1).map((b, i) => ({ a: drops[i], b, key: b.key, j: joint(drops[i], b, undefined, b.cling) }));
+  const fades = useFades(Object.fromEntries(joints.map((p) => [p.key, !!p.j])));
+  // The next one shortens a blend only as far as it holds on. In practice it waits behind the first, where it holds nothing.
+  const pairs = joints.map((p, i) => ({ ...p, ends: blendEnds(p.a, p.b, drops[i + 2], fades[drops[i + 2]?.key] ?? 0) }));
   /** What each blend starts from: the colour the one in front has there, which may be on its way from another. */
   const starts: string[] = [];
   pairs.forEach(({ a, b, key, ends: e }, i) => {
@@ -76,6 +76,15 @@ export function Art({ drops, id, width, line = LINE }: { drops: Drop[]; id: stri
     </>
   );
 }
+
+/** An icon shows on a drop that is big enough for it, and is gone by the time the drop is so big that words stand in it. */
+const iconSeen = (r: number) => Math.max(0, Math.min(1, (r - 13) / 5, (84 - r) / 24));
+
+/**
+ * After the splash no icon goes along with the growing. The first drop gets its
+ * own with its words, and the others fade in on drops that have come to rest.
+ */
+export const iconOpens = (index: number, ms: number) => (index ? Math.max(0, Math.min(1, (ms - index * BEHIND - OPEN_MS * 0.55) / 260)) : 0);
 
 /* ----------------------------------------------------------------- scene */
 
@@ -141,10 +150,12 @@ const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2
  * `asked` is when a tap last changed the words in the drop. A new size right
  * after one is eased into; any other new size is a window or a font settling.
  */
-export function DropScene({ drops, width, asked, pour, play, onLead }: { drops: Drop[] | null; width: number; asked?: { readonly current: number }; pour?: Pour | null; play?: React.Ref<Play>; onLead?: (x: number, y: number) => void }) {
+export function DropScene({ drops, width, icons, asked, pour, play, onLead }: { drops: Drop[] | null; width: number; /** What stands on each drop, by its key. */ icons?: Record<string, IconName>; asked?: { readonly current: number }; pour?: Pour | null; play?: React.Ref<Play>; onLead?: (x: number, y: number) => void }) {
   const t = useTheme();
   const id = useDrawId();
   const [shown, setShown] = useState<Drop[]>([]);
+  /** How long the first screen has been growing out of the splash. Null at any other time. */
+  const [opening, setOpening] = useState<number | null>(null);
   const now = useRef<Drop[]>([]);
   const started = useRef(false);
   const run = useRef<{ pairs: { from: Drop; to: Drop }[]; at: number; ms: number; opening: boolean } | null>(null);
@@ -255,6 +266,7 @@ export function DropScene({ drops, width, asked, pour, play, onLead }: { drops: 
         const r = run.current;
         if (!r) return;
         const p = Math.min(1, (Date.now() - r.at) / r.ms);
+        setOpening(r.opening && p < 1 ? Date.now() - r.at : null);
         if (p < 1) {
           draw(r.pairs.map((x, i) => (r.opening ? opened(x.from, x.to, i, Date.now() - r.at) : mix(x.from, x.to, ease(p)))));
           frame.current = requestAnimationFrame(step);
@@ -287,6 +299,7 @@ export function DropScene({ drops, width, asked, pour, play, onLead }: { drops: 
     if (first || t.reduceMotion) {
       cancelAnimationFrame(frame.current);
       run.current = null;
+      setOpening(null);
       draw(drops);
       return;
     }
@@ -337,6 +350,10 @@ export function DropScene({ drops, width, asked, pour, play, onLead }: { drops: 
     <View ref={view} pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Svg width={width} height={tall}>
         <Art drops={placed} id={id} width={width} />
+        {placed.map((d, i) => {
+          const [name, seen] = [icons?.[d.key], iconSeen(d.r) * (opening === null ? 1 : iconOpens(i, opening))];
+          return name && seen ? <IconMark key={d.key} name={name} color={ON_HUE} weight={1.9} size={Math.min(36, d.r * 0.88)} x={d.x} y={d.y} opacity={seen} /> : null;
+        })}
       </Svg>
     </View>
   );

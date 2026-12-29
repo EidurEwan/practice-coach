@@ -35,16 +35,16 @@ function GuideDrop({ wide }: { wide?: boolean }) {
   if (guide === null && h === 0) return null;
   const last = words.now === GUIDE.length - 1;
   return (
-    <View {...(guide === null ? INERT : null)} style={{ height: h, borderRadius: Math.min(26, h / 2), backgroundColor: t.c.acc, overflow: 'hidden' }}>
+    <View {...(guide === null ? INERT : null)} style={{ height: h, borderRadius: Math.min(26, h / 2), backgroundColor: t.c.bar, overflow: 'hidden' }}>
       <View
         onLayout={(e) => setTall(e.nativeEvent.layout.height)}
         style={{ position: 'absolute', left: 0, right: 0, top: 0, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 10 }}
       >
         <View accessibilityLiveRegion="polite" style={{ opacity: seen }}>
-          <Txt v="section" c={t.c.accFg} accessibilityRole="header">
+          <Txt v="section" c={t.c.barFg} accessibilityRole="header">
             {stop.title}
           </Txt>
-          <Txt v="secondary" c={t.c.accFg} style={{ marginTop: 2 }}>
+          <Txt v="secondary" c={t.c.barFg} style={{ marginTop: 2 }}>
             {(wide && stop.aboutWide) || stop.about}
           </Txt>
         </View>
@@ -53,13 +53,13 @@ function GuideDrop({ wide }: { wide?: boolean }) {
             <View />
           ) : (
             <Press onPress={() => look(null)} hitSlop={0} style={{ minHeight: TOUCH, minWidth: TOUCH, justifyContent: 'center' }}>
-              <Txt v="secondary" c={t.c.accFg}>
+              <Txt v="secondary" c={t.c.barFg}>
                 End tour
               </Txt>
             </Press>
           )}
           <Press onPress={() => look(last ? null : words.now + 1)} hitSlop={0} style={{ minHeight: TOUCH, minWidth: TOUCH, justifyContent: 'center', alignItems: 'flex-end' }}>
-            <Txt v="heading" c={t.c.accFg}>
+            <Txt v="heading" c={t.c.barFg}>
               {last ? 'Done' : 'Next'}
             </Txt>
           </Press>
@@ -104,7 +104,7 @@ export function BarGuide() {
             <Svg width={width} height={GAP + 6}>
               <Path
                 d={`M${x - w} 0V2Q${x - m} 2 ${x - m} ${2 + foot / 2}Q${x - m} ${2 + foot} ${x - w} ${2 + foot}H${x + w}Q${x + m} ${2 + foot} ${x + m} ${2 + foot / 2}Q${x + m} 2 ${x + w} 2V0Z`}
-                fill={t.c.acc}
+                fill={t.c.bar}
               />
             </Svg>
           </View>

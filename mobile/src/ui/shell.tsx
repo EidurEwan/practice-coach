@@ -21,7 +21,8 @@ import { useTheme } from '../theme/theme';
 import { motion, NATIVE_DRIVER, radius, space, TOUCH } from '../theme/tokens';
 import { BAR, barLayout, barNeck, barPath, glidePath, letsGo, pulled, surfacePath } from './barShape';
 import { SideGuide } from './guide';
-import { Back, Plus, PlanGlyph, SettingsGlyph, SubjectsGlyph, TodayGlyph } from './icons';
+import { Icon, IconName } from './icon';
+import { Back, Plus } from './icons';
 import { Logo } from './logo';
 import { jointPath, pillPath } from './metaball';
 import { useTween, wobble } from './motion';
@@ -81,16 +82,16 @@ export function Screen({
 /* -------------------------------------------------------------- navigation */
 
 const TAB_META = [
-  { key: 'today' as const, label: 'Today', Icon: TodayGlyph },
-  { key: 'plan' as const, label: 'Plan', Icon: PlanGlyph },
-  { key: 'subjects' as const, label: 'Subjects', Icon: SubjectsGlyph },
+  { key: 'today' as const, label: 'Today', icon: 'today' as const },
+  { key: 'plan' as const, label: 'Plan', icon: 'calendar' as const },
+  { key: 'subjects' as const, label: 'Subjects', icon: 'subjects' as const },
 ];
 
 /** The wide-window navigation: the same places, down the left. */
 export function SideNav() {
   const t = useTheme();
   const nav = useNav();
-  const item = (key: string, label: string, Icon: (p: { color: string }) => React.ReactNode, onPress: () => void) => {
+  const item = (key: string, label: string, icon: IconName, onPress: () => void) => {
     // On the walk, what the words are about is lit, also where the page itself has no place here.
     const on = key === (nav.guide === null || nav.route.name === 'settings' ? nav.route.name : GUIDE[nav.guide].at);
     return (
@@ -103,7 +104,7 @@ export function SideNav() {
         onPress={onPress}
         style={{ minHeight: 48, borderRadius: 14, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: on ? t.c.line : 'transparent' }}
       >
-        <Icon color={t.c.tx} />
+        <Icon name={icon} color={t.c.tx} />
         <Txt v="rowTitle">{label}</Txt>
       </Press>
     );
@@ -114,12 +115,12 @@ export function SideNav() {
         <Logo height={34} />
       </View>
       <View style={{ gap: 4 }}>
-        {TAB_META.map(({ key, label, Icon }) => item(key, label, Icon, () => nav.go({ name: key } as Route)))}
-        {item('add', 'Add', Plus, () => nav.go({ name: 'add' }))}
+        {TAB_META.map(({ key, label, icon }) => item(key, label, icon, () => nav.go({ name: key } as Route)))}
+        {item('add', 'Add', 'plus', () => nav.go({ name: 'add' }))}
       </View>
       <SideGuide />
       <View style={{ flex: 1 }} />
-      {item('settings', 'Settings', SettingsGlyph, () => nav.go({ name: 'settings' }))}
+      {item('settings', 'Settings', 'settings', () => nav.go({ name: 'settings' }))}
     </View>
   );
 }
@@ -146,12 +147,12 @@ function BarShape({ width, swell, sink, down }: { width: number; swell: number; 
   return (
     <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0 }}>
       <Svg width={width} height={TAB_BAR}>
-        <Path d={drop ? barPath(right) : pillPath({ left: BAR.left, right, cy: BAR.cy, r: BAR.r, bx: add, br: BAR.end + 3 * swell })} fill={t.c.acc} />
+        <Path d={drop ? barPath(right) : pillPath({ left: BAR.left, right, cy: BAR.cy, r: BAR.r, bx: add, br: BAR.end + 3 * swell })} fill={t.c.bar} />
       </Svg>
       {neck ? (
         <View style={{ position: 'absolute', left: 0, top: -NECK }}>
           <Svg width={wide} height={NECK + TAB_BAR} viewBox={`0 ${-NECK} ${wide} ${NECK + TAB_BAR}`}>
-            <Path d={jointPath(neck)} fill={t.c.acc} />
+            <Path d={jointPath(neck)} fill={t.c.bar} />
           </Svg>
         </View>
       ) : null}
@@ -235,7 +236,7 @@ function Highlight({ width, index }: { width: number; index: number }) {
   return (
     <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0 }}>
       <Svg width={width} height={TAB_BAR}>
-        <Path d={glidePath({ left: 22 + left * cell, right: 22 + (right + 1) * cell, cy: BAR.cy, r: 25, rest: cell })} fill={t.dark ? '#d5dde4' : '#2e3b4c'} />
+        <Path d={glidePath({ left: 22 + left * cell, right: 22 + (right + 1) * cell, cy: BAR.cy, r: 25, rest: cell })} fill={t.c.barOn} />
       </Svg>
     </View>
   );
@@ -252,7 +253,6 @@ export function TabBar({ shown }: { shown: boolean }) {
   const { add, cell } = barLayout(width);
   const [held, setHeld] = useState(false);
   const away = useFlying();
-  const off = t.dark ? '#55606d' : '#b4bfca';
   // The tab it was left on stays lit while the bar goes.
   const [tab, setTab] = useState(nav.route.name);
   // The walk also shows pages without a tab, and then the tab they are opened from is lit.
@@ -263,9 +263,9 @@ export function TabBar({ shown }: { shown: boolean }) {
   return (
     <BarBody width={width} shown={shown} held={held && shown}>
       <Highlight width={width} index={TAB_META.findIndex(({ key }) => key === tab)} />
-      {TAB_META.map(({ key, label, Icon }, i) => {
+      {TAB_META.map(({ key, label, icon }, i) => {
         const on = tab === key;
-        const color = on ? t.c.accFg : off;
+        const color = on ? t.c.barFg : t.c.barOff;
         return (
           <Press
             key={key}
@@ -283,14 +283,9 @@ export function TabBar({ shown }: { shown: boolean }) {
               borderRadius: 25,
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 1,
             }}
           >
-            <Icon size={20} color={color} />
-            {/* The bar's height is fixed, so its labels stop growing before they are cut off. */}
-            <Txt v="tab" c={color} maxFontSizeMultiplier={1.15} numberOfLines={1}>
-              {label}
-            </Txt>
+            <Icon name={icon} size={26} color={color} />
           </Press>
         );
       })}
@@ -303,7 +298,7 @@ export function TabBar({ shown }: { shown: boolean }) {
         accessibilityLabel="Add topics or homework"
         style={{ position: 'absolute', left: add - 32, top: 10, width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' }}
       >
-        {away ? null : <Plus size={28} color={t.c.accFg} />}
+        {away ? null : <Plus size={28} color={t.c.barFg} />}
       </Press>
     </BarBody>
   );

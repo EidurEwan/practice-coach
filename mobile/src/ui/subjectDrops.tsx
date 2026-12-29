@@ -2,11 +2,11 @@ import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, 
 import { Animated, Easing, StyleProp, StyleSheet, useWindowDimensions, View, ViewStyle } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 import { useTheme } from '../theme/theme';
-import { motion, NATIVE_DRIVER, ON_HUE } from '../theme/tokens';
+import { HIDDEN, motion, NATIVE_DRIVER, ON_HUE } from '../theme/tokens';
 import { useDrawId } from './bridge';
 import { mixHex, tintOf } from './controlShape';
-import { Plus } from './icons';
-import { Circle, dropPath, fitWord, packSubjects, placeUnder } from './metaball';
+import { Icon, IconName } from './icon';
+import { Circle, dropPath, fitWord, packSubjects, placeBetween } from './metaball';
 import { Blob, useBlobs, useTween } from './motion';
 import { LINE } from './pourShape';
 import { Press, Txt } from './primitives';
@@ -35,9 +35,6 @@ export function useOpenedFrom(id: string): Shape | null {
   }, []);
   return from;
 }
-
-/** Faint enough not to be seen. A phone ignores taps on something at zero. */
-const HIDDEN = 0.02;
 
 /** Words that settle in once the drop has grown, and are simply there when it did not. */
 export function Arrive({ when, style, children }: { when: boolean; style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
@@ -97,12 +94,13 @@ export type SubjectItem = {
   id: string;
   name: string;
   color: string;
+  icon: IconName;
   topics: number;
-  /** The line under the name, and a second one when there is more to say. */
-  about: string;
-  note: string;
-  /** The same in a circle too small for it. */
-  brief?: string;
+  /** Proficiency. 0 for none yet. */
+  percent: number;
+  /** In place of the percent, for one that is stopped or empty. */
+  note?: string;
+  /** All of it in words. */
   label: string;
 };
 
@@ -133,7 +131,7 @@ export function SubjectDrops({ subjects, onOpen, onAdd }: { subjects: SubjectIte
   const { circles, spare, height } = useMemo(() => {
     const room = width || 342;
     const packed = packSubjects(subjects, room);
-    const last = placeUnder(packed.circles, 46 * Math.min(1.15, room / 342), room, subjects.length % 2 === 1);
+    const last = placeBetween(packed.circles, 40 * Math.min(1.15, room / 342), room);
     return { circles: packed.circles, spare: last, height: onAdd ? Math.max(packed.height, last.y + last.r) : packed.height };
   }, [subjects, width, !onAdd]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -274,7 +272,8 @@ export function SubjectDrops({ subjects, onOpen, onAdd }: { subjects: SubjectIte
                   shrinking ? { opacity: after(mine ? 0.8 : 0.5, e), zIndex: mine ? 2 : 0 } : null,
                 ]}
               >
-                <SubjectCircle item={s} r={r} onOpen={open} />
+                {/* The shrinking drop is its colour until it is home, so that no edge of the circle shows beside it. */}
+                <SubjectCircle item={s} r={r} bare={!!shrinking && mine} onOpen={open} />
               </View>
             );
           })
@@ -295,10 +294,7 @@ export function SubjectDrops({ subjects, onOpen, onAdd }: { subjects: SubjectIte
             accessibilityLabel="New subject"
             style={{ width: 2 * spare.r, height: 2 * spare.r, borderRadius: spare.r, alignItems: 'center', justifyContent: 'center', backgroundColor: t.c.surf }}
           >
-            <Plus size={20} color={t.c.tx} />
-            <Txt v="small" maxFontSizeMultiplier={1.15} style={{ textAlign: 'center', lineHeight: 16, marginTop: 3 }}>
-              {'New\nsubject'}
-            </Txt>
+            <Icon name="plus" size={32} color={t.c.tx} />
           </Press>
         </View>
       ) : null}
@@ -319,29 +315,33 @@ export function SubjectDrops({ subjects, onOpen, onAdd }: { subjects: SubjectIte
 const LARGER = 1.15;
 
 /** A circle and its words, which stay as they are while it is carried about. */
-const SubjectCircle = memo(function SubjectCircle({ item, r, onOpen }: { item: SubjectItem; r: number; onOpen: (id: string, width?: number) => void }) {
+const SubjectCircle = memo(function SubjectCircle({ item, r, bare, onOpen }: { item: SubjectItem; r: number; /** Only its words. */ bare: boolean; onOpen: (id: string, width?: number) => void }) {
   // Larger system type makes the name wider too, and it may not break for that either.
   const larger = Math.max(1, Math.min(LARGER, useWindowDimensions().fontScale || 1));
-  const size = fitWord(item.name, r > 100 ? 25 : r > 82 ? 21 : 18, (r * 1.7) / larger);
+  // As wide as the circle is a little below its middle.
+  const room = 2 * (r - 10) * 0.93;
+  const base = r > 100 ? 24 : r > 82 ? 21 : 18;
+  // On one line when that costs little, else broken between its words.
+  const whole = fitWord(item.name.replace(/\s+/g, '-'), base, room / larger);
+  const size = whole >= base * 0.8 ? whole : fitWord(item.name, base, room / larger);
+  const about = item.note ?? (item.percent ? `${item.percent}%` : '');
   return (
     <Press
       scale={0.96}
       hitSlop={0}
       onPress={(ev) => onOpen(item.id, (ev?.currentTarget as unknown as View | undefined)?.getBoundingClientRect?.().width)}
       accessibilityLabel={item.label}
-      style={{ width: 2 * r, height: 2 * r, borderRadius: r, paddingHorizontal: r * 0.13, alignItems: 'center', justifyContent: 'center', backgroundColor: item.color }}
+      style={{ width: 2 * r, height: 2 * r, borderRadius: r, paddingHorizontal: r - room / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: bare ? 'transparent' : item.color }}
     >
-      <Txt c={ON_HUE} numberOfLines={r > 70 ? 3 : 2} maxFontSizeMultiplier={LARGER} style={{ fontSize: size, lineHeight: size * 1.25, fontWeight: '600', textAlign: 'center', marginBottom: 3 }}>
+      <Icon name={item.icon} size={Math.round(Math.max(28, r * 0.54))} weight={1.8} color={ON_HUE} />
+      <Txt c={ON_HUE} numberOfLines={2} maxFontSizeMultiplier={LARGER} style={{ marginTop: 5, fontSize: size, lineHeight: size * 1.2, fontWeight: '600', letterSpacing: -0.3, textAlign: 'center' }}>
         {item.name}
       </Txt>
-      {item.note ? (
-        <Txt v="label" c={ON_HUE} maxFontSizeMultiplier={1.15}>
-          {r > 68 ? item.note : (item.brief ?? item.note)}
+      {about ? (
+        <Txt v="rowTitle" c={ON_HUE} maxFontSizeMultiplier={1.15} style={{ marginTop: 2, lineHeight: 20, fontWeight: '600' }}>
+          {about}
         </Txt>
       ) : null}
-      <Txt v="small" c={ON_HUE} maxFontSizeMultiplier={1.15}>
-        {item.about}
-      </Txt>
     </Press>
   );
 });

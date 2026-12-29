@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { summary } from '../engine/analytics';
 import { STRENGTHS, strengthOf } from '../engine/bands';
 import { daysBetween, formatLong, formatShort, formatWithYear, inWords } from '../engine/dates';
 import { seasonEnded, targetOf } from '../engine/plan';
@@ -13,11 +12,13 @@ import { useTheme } from '../theme/theme';
 import { ON_HUE, space, TOUCH } from '../theme/tokens';
 import { Bento, useGridPage } from '../ui/bento';
 import { Strand } from '../ui/drops';
-import { Back, Chevron } from '../ui/icons';
-import { Disclose, LineItem, Press, PrimaryButton, Row, TextButton, Txt } from '../ui/primitives';
+import { Icon, IconName } from '../ui/icon';
+import { Chevron } from '../ui/icons';
+import { Disclose, IconButton, LineItem, Press, PrimaryButton, Row, TextButton, Txt } from '../ui/primitives';
 import { Screen, TitleBar, useWide } from '../ui/shell';
 import { useTopColour } from '../ui/topColour';
 import { Arrive, SubjectDome, SubjectDrops, SubjectItem, useOpenedFrom } from '../ui/subjectDrops';
+import { iconOf } from '../ui/subjectIcon';
 import { MistakesSheet, PastExamsSheet } from './exerciseParts';
 import { EditSubjectSheet, NewSubjectSheet, TopicSheet } from './skillParts';
 
@@ -35,11 +36,10 @@ export function SubjectsScreen() {
 
   const skills = doc.skills.filter((s) => !s.archived_at);
   const archived = doc.skills.filter((s) => s.archived_at);
-  const month = useMemo(() => summary(doc, day), [day, doc]);
 
   return (
     <Screen>
-      <TitleBar title="Subjects" />
+      <TitleBar title="Subjects" right={skills.length ? <IconButton name="chart" size={26} label="See progress" edge="right" color={t.c.tx} onPress={() => nav.go({ name: 'progress' })} /> : null} />
 
       {skills.length ? (
         <SubjectDrops
@@ -56,17 +56,6 @@ export function SubjectsScreen() {
         </>
       )}
 
-      {skills.length ? (
-        <View style={{ marginTop: 24, alignItems: 'center' }}>
-          {month.practised30 ? (
-            <Txt v="secondary" c={t.c.mut}>
-              {`${month.practised30} ${month.practised30 === 1 ? 'day' : 'days'} studied in the last 30`}
-            </Txt>
-          ) : null}
-          <TextButton label="See progress" color={t.c.tx} onPress={() => nav.go({ name: 'progress' })} />
-        </View>
-      ) : null}
-
       {archived.length ? (
         <>
           <Press onPress={() => setShowArchived((v) => !v)} accessibilityState={{ expanded: showArchived }} style={{ marginTop: 10, minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start' }}>
@@ -78,7 +67,7 @@ export function SubjectsScreen() {
           {showArchived ? (
             <Disclose>
               {archived.map((s) => (
-                <LineItem key={s.id} color={t.hue(s.hue_index)} title={s.name}>
+                <LineItem key={s.id} icon={iconOf(s)} color={t.hue(s.hue_index)} title={s.name}>
                   <TextButton label="Restore" color={t.c.tx} onPress={() => store.restoreSkill(s.id)} />
                 </LineItem>
               ))}
@@ -111,10 +100,10 @@ function circleOf(skill: Skill, topics: Topic[], reviews: Review[], color: strin
     id: skill.id,
     name: skill.name,
     color,
+    icon: iconOf(skill),
     topics: topics.length,
-    about: topics.length ? count(topics.length) : 'No topics',
-    note: stopped ? next : known ? `${known}% proficient` : '',
-    brief: stopped ? next : known ? `${known}%` : '',
+    percent: known,
+    note: stopped ? next : topics.length ? undefined : 'No topics',
     label: [skill.name, count(topics.length), `proficiency ${known}%`, next].filter(Boolean).join(', '),
   };
 }
@@ -154,31 +143,46 @@ export function SubjectScreen({ id }: { id: string }) {
   const toFix = made.filter((m) => !m.fixed_on).length;
   const over = seasonEnded(skill, day);
   const known = proficiencyAcross(topics, doc.reviews);
-  const about = exam ? (exam < day ? `Exam was ${formatWithYear(exam)}` : `Exam on ${formatLong(exam)}`) : count(topics.length);
   const column = { width: '100%', maxWidth: space.column, alignSelf: 'center', paddingHorizontal: space.gutter } as const;
 
   return (
     <View style={{ flex: 1 }}>
       <SubjectDome id={id} color={t.hue(skill.hue_index)} width={width} height={top} from={from} />
       <View onLayout={(e) => setTop(e.nativeEvent.layout.height)}>
-        <Arrive when={!!from} style={[column, { paddingTop: insets.top + 16, paddingBottom: 56 }]}>
+        <Arrive when={!!from} style={[column, { paddingTop: insets.top + 16, paddingBottom: 48 }]}>
           <Row style={{ justifyContent: 'space-between' }}>
-            <Press onPress={nav.back} accessibilityLabel="Back" style={{ width: TOUCH, height: TOUCH, marginLeft: -12, alignItems: 'center', justifyContent: 'center' }}>
-              <Back size={24} color={ON_HUE} />
-            </Press>
-            <TextButton label="Edit" color={ON_HUE} onPress={() => setEditing(true)} />
+            <IconButton name="back" size={26} label="Back" edge="left" color={ON_HUE} onPress={nav.back} />
+            <IconButton name="pencil" label="Edit subject" edge="right" color={ON_HUE} onPress={() => setEditing(true)} />
           </Row>
-          <Txt v="screenTitle" accessibilityRole="header" c={ON_HUE} style={{ marginTop: 12, textAlign: 'center' }}>
-            {skill.name}
-          </Txt>
-          {known ? (
-            <Txt v="heading" c={ON_HUE} style={{ marginTop: 6, textAlign: 'center' }}>
-              {`${known}% proficient`}
+          {/* Up between the buttons, whose line is empty in the middle. It lies over them, so taps go through it. */}
+          <View pointerEvents="none" style={{ marginTop: -30, alignItems: 'center' }}>
+            <Icon name={iconOf(skill)} size={56} weight={1.7} color={ON_HUE} />
+            <Txt v="screenTitle" accessibilityRole="header" c={ON_HUE} style={{ marginTop: 8, textAlign: 'center' }}>
+              {skill.name}
             </Txt>
-          ) : null}
-          <Txt v="secondary" c={ON_HUE} style={{ marginTop: known ? 2 : 6, textAlign: 'center' }}>
-            {about}
-          </Txt>
+            {known || exam ? (
+              <Row gap={22} style={{ marginTop: 8 }}>
+                {known ? (
+                  <View accessible accessibilityLabel={`${known}% proficient`}>
+                    <Row>
+                      <Icon name="chart" size={24} color={ON_HUE} />
+                      <Txt v="heading" c={ON_HUE}>{`${known}%`}</Txt>
+                    </Row>
+                  </View>
+                ) : null}
+                {exam ? (
+                  <View accessible accessibilityLabel={exam < day ? `Exam was ${formatWithYear(exam)}` : `Exam on ${formatLong(exam)}`}>
+                    <Row>
+                      <Icon name="cap" size={26} color={ON_HUE} />
+                      <Txt v="heading" c={ON_HUE}>
+                        {Math.abs(daysBetween(day, exam)) < 300 ? formatShort(exam).split(' ').slice(1).join(' ') : formatWithYear(exam)}
+                      </Txt>
+                    </Row>
+                  </View>
+                ) : null}
+              </Row>
+            ) : null}
+          </View>
         </Arrive>
       </View>
 
@@ -203,14 +207,19 @@ export function SubjectScreen({ id }: { id: string }) {
               const rows = topics.filter((x) => strengthOf(x.interval_days) === g);
               if (!rows.length) return null;
               return (
-                <View key={name} style={{ marginBottom: grid ? 0 : 28 }}>
-                  <Txt v="section" accessibilityRole="header" style={{ marginBottom: 4 }}>
-                    {name}
-                  </Txt>
+                <View key={name} style={{ marginBottom: grid ? 0 : 18 }}>
+                  <Row gap={12} style={{ marginBottom: 2 }}>
+                    <View style={{ width: 26, alignItems: 'center' }}>
+                      <Icon name={HOLDS[g]} color={t.c.tx} />
+                    </View>
+                    <Txt v="section" accessibilityRole="header">
+                      {name}
+                    </Txt>
+                  </Row>
                   {/* The better a topic holds, the bigger its drop. */}
                   <Strand
                     r={[8, 10.5, 13][g]}
-                    gap={[24, 19, 14][g]}
+                    gap={[22, 17, 12][g]}
                     minHeight={TOUCH}
                     rows={rows.map((x) => ({
                       key: x.id,
@@ -226,11 +235,6 @@ export function SubjectScreen({ id }: { id: string }) {
           ) : (
             <Txt c={t.c.mut}>Write down what you have covered, and each topic gets a day to come back.</Txt>
           )}
-
-          {made.length ? <More label="Your mistakes" note={toFix ? `${toFix} to fix` : 'All fixed'} onPress={() => setSheet('mistakes')} /> : null}
-          {topics.length && ((exam && !over) || skill.past_exams.length) ? (
-            <More label="Past exams" note={skill.past_exams.length ? String(skill.past_exams.length) : 'Add one'} onPress={() => setSheet('exams')} />
-          ) : null}
 
           {archived.length ? (
             <>
@@ -256,7 +260,22 @@ export function SubjectScreen({ id }: { id: string }) {
       </Arrive>
 
       <Arrive when={!!from} style={[column, { paddingTop: 12, paddingBottom: Math.max(16, insets.bottom + 8) }]}>
-        <PrimaryButton label="Add topics" onPress={() => nav.go({ name: 'add', subject: id })} />
+        <Row gap={10}>
+          {made.length ? <Kept icon="mistake" label={`Your mistakes, ${toFix ? `${toFix} to fix` : 'all fixed'}`} count={toFix} onPress={() => setSheet('mistakes')} /> : null}
+          {topics.length && ((exam && !over) || skill.past_exams.length) ? <Kept icon="cap" label={`Past exams, ${skill.past_exams.length || 'add one'}`} onPress={() => setSheet('exams')} /> : null}
+          {/* The words only while there is nothing yet to see what they would be added to. */}
+          {topics.length ? (
+            <Press
+              onPress={() => nav.go({ name: 'add', subject: id })}
+              accessibilityLabel="Add topics"
+              style={{ flex: 1, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: t.c.acc }}
+            >
+              <Icon name="plus" size={28} color={t.c.accFg} />
+            </Press>
+          ) : (
+            <PrimaryButton label="Add topics" style={{ flex: 1 }} onPress={() => nav.go({ name: 'add', subject: id })} />
+          )}
+        </Row>
       </Arrive>
 
       <EditSubjectSheet skill={editing ? skill : null} onClose={() => setEditing(false)} />
@@ -267,17 +286,22 @@ export function SubjectScreen({ id }: { id: string }) {
   );
 }
 
-/** Something kept with the subject, under its topics. */
-function More({ label, note, onPress }: { label: string; note: string; onPress: () => void }) {
+/** How well a topic holds, as a circle that fills. In the order of STRENGTHS. */
+const HOLDS: IconName[] = ['shaky', 'getting', 'strong'];
+
+/** Something kept with the subject, beside the button that adds to it. */
+function Kept({ icon, label, count: n = 0, onPress }: { icon: IconName; label: string; count?: number; onPress: () => void }) {
   const t = useTheme();
   return (
-    <Press scale={1} hitSlop={0} onPress={onPress} accessibilityLabel={`${label}, ${note}`} style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-      <Txt v="rowTitle" style={{ flex: 1 }}>
-        {label}
-      </Txt>
-      <Txt v="secondary" c={t.c.mut}>
-        {note}
-      </Txt>
+    <Press onPress={onPress} accessibilityLabel={label} style={{ width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', backgroundColor: t.c.surf }}>
+      <Icon name={icon} size={26} color={t.c.tx} />
+      {n ? (
+        <View style={{ position: 'absolute', right: -2, top: -4, minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center', backgroundColor: t.c.acc }}>
+          <Txt v="badge" c={t.c.accFg} maxFontSizeMultiplier={1.1}>
+            {n}
+          </Txt>
+        </View>
+      ) : null}
     </Press>
   );
 }
@@ -295,15 +319,12 @@ function TopicRow({ topic, reviews, day, quiet, onPress }: { topic: Topic; revie
       accessibilityLabel={[topic.title, practised ? `proficiency ${percent}%` : 'not practised yet', slipping ? 'slipping' : '', when].filter(Boolean).join(', ')}
       style={{ minHeight: TOUCH, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8 }}
     >
-      <View style={{ flex: 1 }}>
-        <Txt v="rowTitle">{topic.title}</Txt>
-        {slipping ? (
-          <Txt v="small" c={t.c.mut}>
-            Slipping
-          </Txt>
-        ) : null}
-      </View>
-      {practised ? <Txt v="small">{`${percent}%`}</Txt> : null}
+      <Row style={{ flex: 1 }}>
+        <Txt v="rowTitle" style={{ flexShrink: 1 }}>
+          {topic.title}
+        </Txt>
+        {slipping ? <Icon name="slip" size={20} color={t.c.mut} /> : null}
+      </Row>
       <Txt v="small" c={t.c.mut} style={{ minWidth: 66, textAlign: 'right' }}>
         {when}
       </Txt>

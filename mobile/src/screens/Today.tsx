@@ -3,7 +3,7 @@ import { Animated, PanResponder, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { addDays, dayOf, Day, daysBetween, formatLong, formatShort, inWords } from '../engine/dates';
-import { activeTopics, buildPlan, endedSeasons } from '../engine/plan';
+import { activeTopics, buildPlan, endedSeasons, methodShort } from '../engine/plan';
 import { doneOn, oneMore, Step, stepLine, stepsFor } from '../engine/session';
 import { Doc } from '../engine/types';
 import { useNav } from '../nav/router';
@@ -12,13 +12,14 @@ import { useTheme } from '../theme/theme';
 import { ON_HUE, ON_HUE_INK, space, TOUCH } from '../theme/tokens';
 import { DropScene, Play, pours, Settle } from '../ui/drops';
 import { reverted } from '../ui/feedback';
-import { SettingsGlyph } from '../ui/icons';
+import { Icon, IconName } from '../ui/icon';
 import { Logo } from '../ui/logo';
 import { dropPath, fitWord, hanging, TAIL_DEPTH, TAIL_MOST } from '../ui/metaball';
 import { Pond, PondDrop } from '../ui/pond';
 import { CLEAR, Spot } from '../ui/pourShape';
-import { Card, Press, Row, TextButton, Txt } from '../ui/primitives';
+import { Card, IconButton, Press, Row, TextButton, Txt } from '../ui/primitives';
 import { Screen, TAB_BAR, useWide } from '../ui/shell';
+import { iconOf } from '../ui/subjectIcon';
 
 const WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
 const things = (n: number) => `${WORDS[n] ?? n} ${n === 1 ? 'thing' : 'things'}`;
@@ -56,16 +57,6 @@ export function TodayScreen() {
   const steps = useMemo(() => stepsFor(doc, plan), [doc, plan]);
   const done = doneOn(doc, plan);
 
-  const short = doc.settings.short_on === day;
-  /** Offered only while it would really take something off the day, and leave something in it. */
-  const canShorten = useMemo(() => {
-    if (short || !steps.length) return false;
-    const less = { ...doc, settings: { ...doc.settings, short_on: day } };
-    const left = stepsFor(less, buildPlan(less, day)).length;
-    return left > 0 && left < steps.length;
-  }, [day, doc, short, steps.length]);
-  const length = short ? <TextButton label="Full day" onPress={() => store.setShortDay(false)} /> : canShorten ? <TextButton label="Short day" onPress={() => store.setShortDay(true)} /> : null;
-
   /** The day was finished a moment ago: its last drop runs out over the list. Null when there is nothing left to run. */
   const [poured, setPoured] = useState<number | null>(() => (pours() && !t.reduceMotion && finishedOn(doc, day).count ? 0 : null));
   const [spots, setSpots] = useState<Spot[] | null>(null);
@@ -87,6 +78,8 @@ export function TodayScreen() {
     return hanging(steps.map((s) => dropOf(s, t.hue)), { top: box.y, height: box.height, r, scale });
   }, [box, off, r, scale, steps, t.hue]);
 
+  const icons = useMemo(() => Object.fromEntries(steps.map((s) => [stepLine(s).key, iconOf(stepLine(s).skill)])), [steps]);
+
   // The drops can be pulled about. It does nothing, except that they are drops.
   const scene = useRef<Play>(null);
   // A page with more under the drops has to scroll instead.
@@ -107,23 +100,15 @@ export function TodayScreen() {
 
   return (
     <Screen style={{ flexGrow: 1 }}>
-      <DropScene play={scene} onLead={(x, y) => lead.setValue({ x, y })} drops={drops} width={page} pour={pouring ? { spots, onLand: setPoured, onEnd: () => setPoured(null) } : null} />
+      <DropScene icons={icons} play={scene} onLead={(x, y) => lead.setValue({ x, y })} drops={drops} width={page} pour={pouring ? { spots, onLand: setPoured, onEnd: () => setPoured(null) } : null} />
       <Settle>
         <Row style={{ minHeight: TOUCH, justifyContent: 'space-between' }}>
-          {/* The side panel has the logo already. On a phone it shares its line with the date, which is short to fit. */}
+          {/* The side panel has the logo and the settings already. On a phone the date shares their line, and is short to fit. */}
           {wide ? null : <Logo height={30} />}
           <Txt v="secondary" c={t.c.mut} accessibilityLabel={formatLong(day)} style={{ marginLeft: wide ? 0 : 'auto', marginRight: wide ? 0 : 4 }}>
             {wide ? formatLong(day) : formatShort(day)}
           </Txt>
-          {wide ? null : (
-            <Press
-              onPress={() => nav.go({ name: 'settings' })}
-              accessibilityLabel="Settings"
-              style={{ width: TOUCH, height: TOUCH, marginRight: -11, alignItems: 'center', justifyContent: 'center' }}
-            >
-              <SettingsGlyph color={t.c.mut} />
-            </Press>
-          )}
+          {wide ? null : <IconButton name="settings" label="Settings" edge="right" onPress={() => nav.go({ name: 'settings' })} />}
         </Row>
       </Settle>
 
@@ -132,20 +117,20 @@ export function TodayScreen() {
       ) : top ? (
         <>
           {back ? (
-            <Headline right={length} under={`${WORDS[steps.length] ?? steps.length} to start with.${spread ? ' The rest is spread over the coming days.' : ''}`}>Welcome back</Headline>
+            <Headline under={`${WORDS[steps.length] ?? steps.length} to start with.${spread ? ' The rest is spread over the coming days.' : ''}`}>Welcome back</Headline>
           ) : (
-            <Headline right={length}>{`${things(steps.length)} ${done ? 'left' : 'today'}`}</Headline>
+            <Headline>{`${things(steps.length)} ${done ? 'left' : 'today'}`}</Headline>
           )}
           <Animated.View
             {...pull.panHandlers}
             onLayout={(e) => {
-              const { y, height } = e.nativeEvent.layout;
-              setBox((b) => (b && b.y === y && b.height === height ? b : { y, height }));
+              const { y, height: h } = e.nativeEvent.layout;
+              setBox((b) => (b && b.y === y && b.height === h ? b : { y, height: h }));
             }}
             style={{ alignSelf: 'center', transform: lead.getTranslateTransform() }}
           >
             <Settle key={top.key}>
-              <Core r={r} sub={top.skill.name} title={top.title} how={top.how} color={ON_HUE}>
+              <Core r={r} icon={iconOf(top.skill)} sub={top.skill.name} title={top.title} {...top.how} color={ON_HUE}>
                 <DropButton label={done ? 'Continue' : 'Start'} name={top.title} bg={ON_HUE} fg={ON_HUE_INK} onPress={() => nav.go({ name: 'session' })} />
               </Core>
             </Settle>
@@ -174,20 +159,19 @@ export function TodayScreen() {
   );
 }
 
-/** Said with the date, and smaller than the topic in the drop: that is what the page is for. */
-function Headline({ children, under, right }: { children: string; under?: string; right?: React.ReactNode }) {
+/** How much there is, as big as the other pages' titles. A little smaller where it would push the drop down or not fit its line. */
+function Headline({ children, under }: { children: string; under?: string }) {
   const t = useTheme();
   const wide = useWide();
-  const small = useWindowDimensions().width < 350;
-  const gap = small ? 18 : 30;
+  const { width, height } = useWindowDimensions();
+  const small = width < 350 || height < 700;
+  const gap = small ? 14 : 24;
   return (
     <Settle>
       <View style={{ marginTop: wide ? -6 : 4, marginBottom: under ? 2 : gap }}>
-        <Txt v="section" accessibilityRole="header">
+        <Txt v="screenTitle" accessibilityRole="header" style={small ? { fontSize: 28, lineHeight: 34 } : null}>
           {children}
         </Txt>
-        {/* Out of the line, so the page does not move when it goes. */}
-        {right ? <View style={{ position: 'absolute', right: 4, top: 0, bottom: 0, justifyContent: 'center' }}>{right}</View> : null}
       </View>
       {under ? (
         <Txt v="small" c={t.c.mut} style={{ marginBottom: small ? 12 : 22 }}>
@@ -200,23 +184,28 @@ function Headline({ children, under, right }: { children: string; under?: string
 
 /* ---------------------------------------------------------- the big drop */
 
-function dueWords(due: Day, day: Day): string {
+/** What there is to do, as an icon and a few words. `say` is the whole of it, for whoever cannot see the icon. */
+export type How = { howIcon?: IconName; how: string; say?: string };
+
+/** When homework is due. The icon says that it is homework. */
+export function dueHow(due: Day, day: Day): How {
   const left = daysBetween(day, due);
-  if (left < 0) return `was due ${formatShort(due)}`;
-  return left <= 1 ? `due ${inWords(left)}` : `due ${formatLong(due).split(' ')[0]}`;
+  if (left < 0) return { howIcon: 'homework', how: `Was due ${formatShort(due)}`, say: `Homework, was due ${formatLong(due)}` };
+  const when = left <= 1 ? inWords(left) : left < 7 ? formatLong(due).split(' ')[0] : formatShort(due);
+  return { howIcon: 'homework', how: when[0].toUpperCase() + when.slice(1), say: `Homework, due ${when}` };
 }
 
 function describe(step: Step, day: Day) {
-  if (step.kind === 'homework') {
-    return {
-      key: step.homework.id,
-      title: step.homework.title,
-      skill: step.skill,
-      how: `Homework, ${dueWords(step.homework.due_on, day)}. Do a part of it or finish it.`,
-    };
-  }
-  const how = step.kind === 'mistake' ? `A mistake to fix: ${step.mistake.text}` : step.kind === 'exam' ? `The exam is ${inWords(daysBetween(day, step.on))}. Practise a whole one on paper.` : step.item.method;
-  return { ...stepLine(step), how };
+  const line = stepLine(step);
+  const how: How =
+    step.kind === 'homework'
+      ? dueHow(step.homework.due_on, day)
+      : step.kind === 'mistake'
+        ? { howIcon: 'mistake', how: step.mistake.text, say: `A mistake to fix: ${step.mistake.text}` }
+        : step.kind === 'exam'
+          ? { howIcon: 'cap', how: `Exam ${inWords(daysBetween(day, step.on))}` }
+          : { howIcon: 'pencil', how: methodShort(step.item), say: step.item.method };
+  return { ...line, how };
 }
 
 /** The same thing keeps its key from screen to screen, which is what lets it move between them. */
@@ -229,22 +218,30 @@ export function dropOf(step: Step, hue: (i: number) => string): { key: string; c
 export const isLong = (title: string) => title.length > 30;
 
 /** Words laid out to sit inside a circle of radius `r`, which stretches when they need more. */
-export function Core({ r, sub, title, how, color, children }: { r: number; sub?: string; title: string; how: string; color: string; children: React.ReactNode }) {
+export function Core({ r, icon, sub, title, how, howIcon, say, color, children }: How & { r: number; icon?: IconName; sub?: string; title: string; color: string; children: React.ReactNode }) {
   const size = fitWord(title, isLong(title) || r < 140 ? 25 : 32, r * 1.54);
   // A pull on the drop must not select its words.
   return (
     <View style={{ width: r * 1.54, minHeight: r * 2, paddingVertical: r * 0.21, alignItems: 'center', justifyContent: 'center' }}>
+      {icon ? (
+        <View style={{ marginBottom: r < 140 ? 4 : 10 }}>
+          <Icon name={icon} size={r < 140 ? 38 : 52} weight={1.7} color={color} />
+        </View>
+      ) : null}
       {sub ? (
-        <Txt v="secondary" c={color} numberOfLines={1} style={{ userSelect: 'none', fontWeight: '500', textAlign: 'center' }}>
+        <Txt v="rowTitle" c={color} numberOfLines={1} style={{ userSelect: 'none', textAlign: 'center' }}>
           {sub}
         </Txt>
       ) : null}
-      <Txt c={color} style={{ userSelect: 'none', marginTop: 6, marginBottom: 8, fontSize: size, lineHeight: Math.round(size * 1.2), fontWeight: '600', letterSpacing: -0.7, textAlign: 'center' }}>
+      <Txt c={color} style={{ userSelect: 'none', marginTop: 4, marginBottom: 10, fontSize: size, lineHeight: Math.round(size * 1.2), fontWeight: '600', letterSpacing: -0.7, textAlign: 'center' }}>
         {title}
       </Txt>
-      <Txt v="secondary" c={color} style={{ userSelect: 'none', marginBottom: 18, textAlign: 'center' }}>
-        {how}
-      </Txt>
+      <Row gap={8} style={{ marginBottom: 20, maxWidth: '100%' }}>
+        {howIcon ? <Icon name={howIcon} size={22} color={color} /> : null}
+        <Txt v={howIcon ? 'rowTitle' : 'secondary'} c={color} accessibilityLabel={say} style={{ userSelect: 'none', flexShrink: 1, textAlign: 'center' }}>
+          {how}
+        </Txt>
+      </Row>
       {children}
     </View>
   );

@@ -1,7 +1,7 @@
 import React, { memo, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet, TextInput, View, ViewProps } from 'react-native';
 import { useTheme } from '../theme/theme';
-import { motion, NATIVE_DRIVER } from '../theme/tokens';
+import { HIDDEN, motion, NATIVE_DRIVER } from '../theme/tokens';
 import { forgetDrops } from '../ui/drops';
 import { Leaving } from '../ui/topColour';
 import { DRIFT, FADE, Side, sideOf } from './pageMoves';
@@ -26,9 +26,6 @@ type Stage = {
    */
   pages: Page[];
 };
-
-/** Faint enough not to be seen. A phone ignores taps on something at zero. */
-const HIDDEN = 0.02;
 
 const pageAt = (key: string, route: Route, opacity = 1, x = 0): Page => ({ key, route, opacity: new Animated.Value(opacity), x: new Animated.Value(x) });
 

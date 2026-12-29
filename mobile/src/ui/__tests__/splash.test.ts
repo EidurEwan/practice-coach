@@ -1,3 +1,4 @@
+import { iconOpens } from '../drops';
 import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { DARK, LIGHT } from '../../theme/tokens';
@@ -39,4 +40,11 @@ test('the bounce starts and ends in its place, and goes past it once by a little
   const all = Array.from({ length: 101 }, (_, i) => bounce(i / 100));
   expect(Math.max(...all)).toBeGreaterThan(1.08);
   expect(Math.max(...all)).toBeLessThan(1.18);
+});
+
+test('no icon grows with the first drop, and the others come once their drops have settled', () => {
+  for (let ms = 0; ms <= 1600; ms += 50) expect(iconOpens(0, ms)).toBe(0);
+  expect(iconOpens(1, 400)).toBe(0);
+  expect(iconOpens(1, 1250)).toBe(1);
+  expect(iconOpens(2, 900)).toBeLessThan(iconOpens(1, 900));
 });

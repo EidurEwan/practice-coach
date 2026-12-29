@@ -1,4 +1,4 @@
-import { blendEnds, Circle, domeRadius, Drop, dropPath, fitWord, hanging, joint, jointPath, mix, neckLine, outlines, packSubjects, pair, pillPath, placeUnder, swollen } from '../metaball';
+import { blendEnds, Circle, domeRadius, Drop, dropPath, fitWord, hanging, joint, jointPath, mix, neckLine, outlines, packSubjects, pair, pillPath, placeBetween, placeUnder, swollen } from '../metaball';
 
 const items = ['a', 'b', 'c', 'd', 'e', 'f'].map((key) => ({ key, color: '#000' }));
 
@@ -64,7 +64,7 @@ describe('the day', () => {
     const [gone, next] = pair(before, after);
     expect(gone.to.key).toBe('a');
     expect(gone.to.y + gone.to.r).toBeLessThan(0);
-    expect(next.from.r).toBe(22);
+    expect(next.from.r).toBe(27);
     expect(next.to.r).toBeGreaterThan(300);
   });
 
@@ -111,7 +111,8 @@ describe('subjects', () => {
         expect(c.x - c.r).toBeGreaterThanOrEqual(-0.01);
         expect(c.x + c.r).toBeLessThanOrEqual(width + 0.01);
         expect(c.y + c.r).toBeLessThanOrEqual(height + 0.01);
-        circles.slice(i + 1).forEach((o) => expect(Math.hypot(c.x - o.x, c.y - o.y)).toBeGreaterThan(c.r + o.r));
+        // Their outlines take 9 between them, and there is page to see besides.
+        circles.slice(i + 1).forEach((o) => expect(Math.hypot(c.x - o.x, c.y - o.y)).toBeGreaterThan(c.r + o.r + 17));
       });
     }
   });
@@ -150,13 +151,24 @@ describe('subjects', () => {
     for (const width of [272, 327, 592]) {
       for (let n = 1; n <= 6; n++) {
         const { circles } = packSubjects([9, 4, 3, 0, 20, 1].slice(0, n).map((topics, i) => ({ name: `Subject ${i}`, topics })), width);
-        const one = placeUnder(circles, 46, width, n % 2 === 1);
-        expect(one.x - one.r).toBeGreaterThanOrEqual(-0.01);
-        expect(one.x + one.r).toBeLessThanOrEqual(width + 0.01);
-        for (const c of circles) expect(Math.hypot(c.x - one.x, c.y - one.y)).toBeGreaterThan(c.r + one.r + 7);
+        for (const one of [placeUnder(circles, 46, width, n % 2 === 1), placeBetween(circles, 46, width)]) {
+          expect(one.x - one.r).toBeGreaterThanOrEqual(-0.01);
+          expect(one.x + one.r).toBeLessThanOrEqual(width + 0.01);
+          for (const c of circles) expect(Math.hypot(c.x - one.x, c.y - one.y)).toBeGreaterThan(c.r + one.r + 17);
+        }
       }
     }
   });
+});
+
+it('rests the last small circle in a hollow, as far from one side as the other', () => {
+  const [a, b] = [{ x: 100, y: 100, r: 80 }, { x: 290, y: 120, r: 70 }];
+  const one = placeBetween([a, b], 40, 400);
+  const gap = (c: Circle) => Math.hypot(c.x - one.x, c.y - one.y) - c.r - one.r;
+  expect(gap(a)).toBeCloseTo(gap(b));
+  expect(one.y).toBeGreaterThan(120);
+  // With only one other it is level with it.
+  expect(placeBetween([a], 40, 400).y).toBe(a.y);
 });
 
 describe('a joint with a stretched drop', () => {
@@ -206,6 +218,15 @@ describe('where two colours meet', () => {
     expect(deep({ x: 0, y: 340, r: 80 })).toBeCloseTo(deep());
     expect(deep({ x: 170, y: 170, r: 80 })).toBeLessThan(b.y);
     expect(deep({ x: 170, y: 170, r: 80 })).toBeGreaterThan(b.y - b.r);
+  });
+
+  it('is not cut short in practice by the third drop, which waits behind the first', () => {
+    const items = ['a', 'b', 'c'].map((key) => ({ key, color: '#000' }));
+    const [first, second, third] = swollen(items, { width: 390, bottom: 550 });
+    expect(joint(second, third)).toBeNull();
+    const free = blendEnds(first, second, third, 0);
+    expect(free).toEqual(blendEnds(first, second));
+    expect(free.y2 - free.y1).toBeGreaterThan(20);
   });
 
   it('is never a line, and leaves the far side its own colour', () => {

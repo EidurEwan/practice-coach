@@ -11,17 +11,19 @@ import { calibrationFrom, RecallAnswer } from '../engine/schedule';
 import { Skill, Topic } from '../engine/types';
 import { useStore } from '../store/store';
 import { useTheme } from '../theme/theme';
-import { radius, TOUCH } from '../theme/tokens';
+import { ON_HUE, radius, TOUCH } from '../theme/tokens';
 import { DayPicker } from '../ui/DayPicker';
+import { Icon, IconName } from '../ui/icon';
 import { Chevron } from '../ui/icons';
 import { Chip, Disclose, Field, Label, Press, PrimaryButton, Row, Segmented, TextButton, Txt } from '../ui/primitives';
 import { Level } from '../ui/level';
 import { Sheet } from '../ui/shell';
+import { iconFor, iconOf, SUBJECT_ICONS } from '../ui/subjectIcon';
 
 /* ------------------------------------------------------- shared settings */
 
 /** A row that names a setting, shows its value, and opens to change it. */
-function Opens({ label, value, open, onToggle, children }: { label: string; value: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
+function Opens({ label, value, mark, open, onToggle, children }: { label: string; value: string; /** An icon that stands for the value, before it. */ mark?: IconName; open: boolean; onToggle: () => void; children: React.ReactNode }) {
   const t = useTheme();
   return (
     <View style={{ borderTopWidth: 1, borderTopColor: t.c.line }}>
@@ -30,6 +32,7 @@ function Opens({ label, value, open, onToggle, children }: { label: string; valu
         <Txt v="secondary" c={t.c.mut} numberOfLines={1} style={{ flex: 1, textAlign: 'right' }}>
           {value}
         </Txt>
+        {mark ? <Icon name={mark} size={24} color={t.c.tx} /> : null}
         <Chevron open={open} color={t.c.mut} />
       </Press>
       {open ? <Disclose style={{ paddingBottom: 16 }}>{children}</Disclose> : null}
@@ -58,6 +61,29 @@ function KindPicker({ genre, kind, onGenre, onKind }: { genre: Genre; kind: Phys
         </View>
       ) : null}
     </>
+  );
+}
+
+function IconPicker({ value, color, onChange }: { value: IconName; color: string; onChange: (icon: IconName) => void }) {
+  const t = useTheme();
+  return (
+    <Row gap={5} style={{ flexWrap: 'wrap' }}>
+      {SUBJECT_ICONS.map(({ icon, label }) => {
+        const on = icon === value;
+        return (
+          <Press
+            key={icon}
+            hitSlop={0}
+            onPress={() => onChange(icon)}
+            accessibilityLabel={label}
+            accessibilityState={{ selected: on }}
+            style={{ width: TOUCH, height: TOUCH, borderRadius: TOUCH / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: on ? color : t.c.sunk }}
+          >
+            <Icon name={icon} color={on ? ON_HUE : t.c.tx} />
+          </Press>
+        );
+      })}
+    </Row>
   );
 }
 
@@ -170,16 +196,17 @@ function EditSubject({ skill, onClose, onGone, short }: { skill: Skill; onClose:
   const [target, setTarget] = useState<Day | null>(skill.target_date);
   const [genre, setGenre] = useState<Genre>(skill.genre);
   const [kind, setKind] = useState<PhysicalKind>(skill.physical_kind ?? 'closed');
+  const [icon, setIcon] = useState(skill.icon);
   const [calibration, setCalibration] = useState(skill.calibration);
   const estimates = useStore().doc.settings.claude_questions;
-  const [part, setPart] = useState<'kind' | 'exam' | 'level' | 'gaps' | null>(null);
+  const [part, setPart] = useState<'kind' | 'exam' | 'icon' | 'level' | 'gaps' | null>(null);
   const [deleting, setDeleting] = useState(false);
   const toggle = (p: typeof part) => () => setPart((x) => (x === p ? null : p));
 
   if (deleting) return <DeleteSubject skill={skill} onKeep={() => setDeleting(false)} onGone={() => { onClose(); onGone?.(); }} />;
 
   const save = () => {
-    store.updateSkill(skill.id, { name, level, target_date: target, genre, physical_kind: genre === 'physical' ? kind : null, calibration });
+    store.updateSkill(skill.id, { name, level, target_date: target, genre, physical_kind: genre === 'physical' ? kind : null, calibration, icon });
     onClose();
   };
 
@@ -190,6 +217,17 @@ function EditSubject({ skill, onClose, onGone, short }: { skill: Skill; onClose:
       </Txt>
       <Field value={name} onChangeText={setName} placeholder={skill.name} name="Name" />
       <View style={{ height: 14 }} />
+      <Opens label="Icon" value={SUBJECT_ICONS.find((x) => x.icon === iconOf({ name, icon }))!.label} mark={iconOf({ name, icon })} open={part === 'icon'} onToggle={toggle('icon')}>
+        <IconPicker
+          value={iconOf({ name, icon })}
+          color={t.hue(skill.hue_index)}
+          onChange={(next) => {
+            // The one its name asks for keeps following the name.
+            setIcon(next === iconFor(name) ? null : next);
+            setPart(null);
+          }}
+        />
+      </Opens>
       <Opens label="Practised by" value={GENRE_PLAIN[genre]} open={part === 'kind'} onToggle={toggle('kind')}>
         <KindPicker genre={genre} kind={kind} onGenre={setGenre} onKind={setKind} />
         {genre !== skill.genre ? (

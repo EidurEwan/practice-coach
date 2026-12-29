@@ -243,6 +243,26 @@ export function methodLine(
   return methodFor(skill.genre, skill.physical_kind);
 }
 
+/** The same in a few words, for a glance. `methodLine` has the rest. */
+export function methodShort(item: Pick<PlanItem, 'skill' | 'topic' | 'flags' | 'collideWith'>): string {
+  const { skill, topic, flags, collideWith } = item;
+  if (flags.includes('deadline')) return 'Timed, as in the exam';
+  if (collideWith) return `Mix with ${collideWith.title}`;
+  if (topic.format_rung > 0) return ['', 'With prompts, no answers', 'From memory, then check', 'No prompts at all', 'Timed, as in the exam'][topic.format_rung];
+  switch (skill.genre) {
+    case 'reasoning':
+      return 'Solve a few, no notes';
+    case 'conceptual':
+      return 'Explain it from memory';
+    case 'memorization':
+      return 'Recall it, then check';
+    case 'language':
+      return 'Recall it, write a sentence';
+    case 'physical':
+      return skill.physical_kind === 'open' ? 'Practise, changing it up' : 'Practise it in blocks';
+  }
+}
+
 export function ordinal(n: number): string {
   const s = ['th', 'st', 'nd', 'rd'];
   const v = n % 100;

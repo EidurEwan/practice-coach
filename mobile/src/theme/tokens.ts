@@ -20,6 +20,12 @@ export type Palette = {
   acc: string;
   accT: string;
   accFg: string;
+  /** The bottom bar and the tour's bubble on it. Dark in both, as something that large in white would glare in the dark. */
+  bar: string;
+  barFg: string;
+  /** The places on the bar that are not open, and the drop under the one that is. */
+  barOff: string;
+  barOn: string;
   red: string;
   redT: string;
   amb: string;
@@ -41,6 +47,10 @@ export const LIGHT: Palette = {
   acc: '#16202e',
   accT: '#d8dfee',
   accFg: '#ffffff',
+  bar: '#16202e',
+  barFg: '#ffffff',
+  barOff: '#b4bfca',
+  barOn: '#2e3b4c',
   red: '#a8322a',
   redT: '#f9e3e0',
   amb: '#7d5205',
@@ -62,6 +72,10 @@ export const DARK: Palette = {
   acc: '#f2f5f8',
   accT: '#2a3645',
   accFg: '#16202e',
+  bar: '#2a3747',
+  barFg: '#f2f5f8',
+  barOff: '#b4bfca',
+  barOn: '#4a5b70',
   red: '#f0938b',
   redT: '#3a2321',
   amb: '#e0ac3c',
@@ -170,6 +184,13 @@ export const type = {
  * want; the warning is noise that buries real ones in the console.
  */
 export const NATIVE_DRIVER = Platform.OS !== 'web';
+
+/**
+ * The opacity of what is there but not to be seen yet. An iPhone's own app ignores
+ * taps on anything under 0.01. A browser does not, so there it is really nothing:
+ * even at 0.02 white words show on a dark page.
+ */
+export const HIDDEN = Platform.OS === 'web' ? 0 : 0.011;
 
 /** Motion, in ms. `Respect prefers-reduced-motion` is handled by the caller. */
 export const motion = {

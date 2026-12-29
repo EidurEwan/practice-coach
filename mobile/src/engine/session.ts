@@ -189,7 +189,16 @@ export function oneMore(plan: Plan): number {
   return Math.max(0, plan.done - plan.capacity) + 1;
 }
 
-export type PlanLine = { key: string; title: string; skill: Skill; exam?: boolean };
+export type PlanLine = {
+  key: string;
+  title: string;
+  skill: Skill;
+  exam?: boolean;
+  /** What it is when it is not a topic coming back. */
+  kind?: 'homework' | 'due' | 'mistake' | 'exam';
+  /** The title without the words that `kind` already says. */
+  short?: string;
+};
 /** `off` is set on the first of some days off, and is the last of them. Such an entry has no lines, or only deadlines and exams. */
 export type PlanDay = { day: Day; lines: PlanLine[]; off?: Day };
 
@@ -209,15 +218,24 @@ export function comingDays(doc: Doc, plan: Plan): { days: PlanDay[]; later: numb
   const byDay = new Map<Day, PlanLine[]>();
   const put = (day: Day, line: PlanLine) => byDay.set(day, [...(byDay.get(day) ?? []), line]);
 
-  for (const e of examsAhead(doc, today)) if (e.day <= until) put(e.day, { key: `${e.skill.id}-exam`, title: `${e.skill.name} exam`, skill: e.skill, exam: true });
+  for (const e of examsAhead(doc, today)) if (e.day <= until) put(e.day, { key: `${e.skill.id}-exam`, title: `${e.skill.name} exam`, skill: e.skill, exam: true, kind: 'exam' });
 
   const steps = stepsFor(doc, plan);
   for (const s of steps) {
     const line = stepLine(s);
-    put(today, s.kind === 'mistake' ? { ...line, title: `A mistake to fix: ${s.topic.title}` } : s.kind === 'exam' ? { ...line, title: `${s.skill.name} practice exam` } : line);
+    put(
+      today,
+      s.kind === 'mistake'
+        ? { ...line, title: `A mistake to fix: ${s.topic.title}`, kind: 'mistake', short: s.topic.title }
+        : s.kind === 'exam'
+          ? { ...line, title: `${s.skill.name} practice exam`, kind: 'exam', short: 'Practice exam' }
+          : s.kind === 'homework'
+            ? { ...line, kind: 'homework' }
+            : line,
+    );
   }
   for (const skill of schedulingSkills(doc, today)) {
-    for (const d of practiceDays(doc, skill, today)) if (d > today && d <= until) put(d, { key: `${skill.id}-practice`, title: `${skill.name} practice exam`, skill });
+    for (const d of practiceDays(doc, skill, today)) if (d > today && d <= until) put(d, { key: `${skill.id}-practice`, title: `${skill.name} practice exam`, skill, kind: 'exam', short: 'Practice exam' });
   }
   // A light day is over when its few things are done, so the rest belongs to the next one.
   const rest = plan.light ? nextOn(doc, addDays(today, 1)) : today;
@@ -228,9 +246,9 @@ export function comingDays(doc: Doc, plan: Plan): { days: PlanDay[]; later: numb
   for (const skill of skills) {
     for (const h of skill.homework) {
       if (h.done_on) continue;
-      if (h.due_on > today) put(h.due_on, { key: `${h.id}-due`, title: `${h.title} is due`, skill });
+      if (h.due_on > today) put(h.due_on, { key: `${h.id}-due`, title: `${h.title} is due`, skill, kind: 'due', short: h.title });
       // Late work waits until after a day off, like everything else.
-      else if (!inDay.has(h.id)) put(h.due_on < today ? nextOn(doc, today) : today, { key: h.id, title: h.due_on < today ? `${h.title} was due` : `${h.title} is due`, skill });
+      else if (!inDay.has(h.id)) put(h.due_on < today ? nextOn(doc, today) : today, { key: h.id, title: h.due_on < today ? `${h.title} was due` : `${h.title} is due`, skill, kind: 'due', short: h.title });
     }
   }
 

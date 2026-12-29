@@ -19,7 +19,7 @@ import { Drop, hanging, TAIL_DEPTH, TAIL_MOST } from '../ui/metaball';
 import { Press, PrimaryButton, Row, TextButton, Txt } from '../ui/primitives';
 import { Screen, useWide } from '../ui/shell';
 import { Footer } from './Onboarding';
-import { Answers, Frame, inBead, Lower, OnHue, Upper } from './Session';
+import { Answers, Do, Frame, inBead, Lower, RATING_ICON, Upper } from './Session';
 import { Core, DropButton, useDropSize } from './Today';
 
 /**
@@ -32,19 +32,20 @@ export function TourScreen({ step, rating }: { step: number; rating?: Rating }) 
   return step === 2 ? <HowItWent /> : <WhenItsBack first={rating ?? 'ok'} />;
 }
 
-const EXAMPLE = { subject: 'Spanish', title: 'Past tense endings', how: 'Recall it, then write one sentence of your own.' };
+const EXAMPLE = { subject: 'Spanish', title: 'Past tense endings', how: 'Recall it, write a sentence' };
 /** The example first, then others only seen as drops. The numbers are places in the row of subject colours. */
 const DAY = [
-  { key: 'tour a', hue: 0 },
-  { key: 'tour b', hue: 1 },
-  { key: 'tour c', hue: 2 },
-  { key: 'tour d', hue: 0 },
-];
+  { key: 'tour a', hue: 0, icon: 'speech' },
+  { key: 'tour b', hue: 1, icon: 'atom' },
+  { key: 'tour c', hue: 2, icon: 'columns' },
+  { key: 'tour d', hue: 0, icon: 'speech' },
+] as const;
+const ICONS = Object.fromEntries(DAY.map((d) => [d.key, d.icon]));
 const ORDER: Rating[] = ['failed', 'hard', 'ok', 'easy'];
 
 const useQueue = () => {
   const t = useTheme();
-  return useMemo(() => DAY.map(({ key, hue }) => ({ key, color: t.hue(hue) })), [t]);
+  return useMemo(() => DAY.map(({ key, hue, icon }) => ({ key, icon, color: t.hue(hue) })), [t]);
 };
 
 /** Where the tour goes when it is over: on to setup, or back to where it was asked for. */
@@ -72,7 +73,7 @@ function Next() {
     <View style={{ flex: 1 }}>
       <View style={{ flex: 1 }}>
         <Screen style={{ flexGrow: 1 }} bottomPadding={0}>
-          <DropScene drops={drops} width={page} />
+          <DropScene drops={drops} icons={ICONS} width={page} />
           <Settle>
             <Row style={{ minHeight: TOUCH, justifyContent: 'space-between' }}>
               <Logo height={30} />
@@ -99,7 +100,7 @@ function Next() {
             style={{ alignSelf: 'center' }}
           >
             <Settle>
-              <Core r={r} sub={EXAMPLE.subject} title={EXAMPLE.title} how={EXAMPLE.how} color={ON_HUE}>
+              <Core r={r} icon="speech" howIcon="pencil" sub={EXAMPLE.subject} title={EXAMPLE.title} how={EXAMPLE.how} color={ON_HUE}>
                 <DropButton label="Start" bg={ON_HUE} fg={ON_HUE_INK} onPress={() => nav.go({ name: 'tour', step: 2 })} />
               </Core>
             </Settle>
@@ -127,14 +128,15 @@ function useBack(): Record<Rating, number> {
   }, [day]);
 }
 
-function ExampleAnswers({ onAnswer }: { onAnswer: (rating: Rating) => void }) {
+/** `named` has the names of the answers under their icons, for the first time they are seen. */
+function ExampleAnswers({ named, onAnswer }: { named?: boolean; onAnswer: (rating: Rating) => void }) {
   const back = useBack();
   return (
     <Answers
       answers={ORDER.map((rating, i) => ({
         key: rating,
-        label: RATING_LABEL[rating],
-        when: inBead(back[rating]),
+        icon: RATING_ICON[rating],
+        under: named ? RATING_LABEL[rating] : inBead(back[rating]),
         name: `${RATING_LABEL[rating]}. ${RATING_HELP[rating]}. ${backIn(back[rating])}`,
         onPress: () => {
           tapped();
@@ -151,12 +153,12 @@ function HowItWent() {
   const nav = useNav();
   const queue = useQueue();
   return (
-    <Frame queue={queue} count={`1 of ${DAY.length}`} before={null} onStop={nav.back}>
-      <Upper skill={{ name: EXAMPLE.subject }} title={EXAMPLE.title}>
-        <OnHue>{EXAMPLE.how}</OnHue>
+    <Frame queue={queue} count={{ at: 1, of: DAY.length }} before={null} onStop={nav.back}>
+      <Upper skill={{ name: EXAMPLE.subject, icon: 'speech' }} title={EXAMPLE.title}>
+        <Do icon="pencil">{EXAMPLE.how}</Do>
       </Upper>
       <Lower question="How did it go?">
-        <ExampleAnswers onAnswer={(rating) => nav.go({ name: 'tour', step: 3, rating })} />
+        <ExampleAnswers named onAnswer={(rating) => nav.go({ name: 'tour', step: 3, rating })} />
         <Txt v="secondary" c={t.c.mut} style={{ marginTop: 16, textAlign: 'center' }}>
           You study on paper first, then say honestly how it went. Try any answer.
         </Txt>

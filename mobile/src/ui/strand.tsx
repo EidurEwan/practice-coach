@@ -1,7 +1,8 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import Svg, { Circle as SvgCircle } from 'react-native-svg';
-import { motion } from '../theme/tokens';
+import { motion, ON_HUE } from '../theme/tokens';
+import { IconMark, IconName } from './icon';
 import { Bridge, useDrawId } from './bridge';
 import { Blob, useBlobs, useTween } from './motion';
 import { END, grip, restBlobs, strandRules } from './strandShape';
@@ -9,6 +10,8 @@ import { END, grip, restBlobs, strandRules } from './strandShape';
 export type StrandRow = {
   key: string;
   color: string;
+  /** Stands on its drop, which has to be big enough. */
+  icon?: IconName;
   /** Fused with the row under it: they belong together. */
   joined?: boolean;
   children: React.ReactNode;
@@ -52,7 +55,7 @@ export function Strand({ rows, r = 10, minHeight = 46, gap = 14, fromAbove = fal
   return (
     // What is under the list closes up, or makes room, together with it.
     <View style={{ marginBottom: shift(END) }}>
-      <Drops shown={shown} r={r} />
+      <Drops shown={shown} r={r} icons={Object.fromEntries(rows.map((row) => [row.key, row.icon]))} />
       {rows.map((row) => (
         <Line
           key={row.key}
@@ -69,7 +72,7 @@ export function Strand({ rows, r = 10, minHeight = 46, gap = 14, fromAbove = fal
   );
 }
 
-function Drops({ shown, r }: { shown: Blob[]; r: number }) {
+function Drops({ shown, r, icons }: { shown: Blob[]; r: number; icons: Record<string, IconName | undefined> }) {
   const id = useDrawId();
   const dots = shown.filter((b) => b.key !== END);
   // One on its way in starts above the list, and one on its way out can be below it.
@@ -97,6 +100,10 @@ function Drops({ shown, r }: { shown: Blob[]; r: number }) {
           .map((d) => (
             <SvgCircle key={d.key} cx={d.x} cy={d.y} r={d.r} fill={d.color} />
           ))}
+        {placed.map((d) => {
+          const icon = icons[d.key];
+          return icon ? <IconMark key={d.key} name={icon} color={ON_HUE} size={Math.max(0, d.r) * 1.25} x={d.x} y={d.y} /> : null;
+        })}
       </Svg>
     </View>
   );

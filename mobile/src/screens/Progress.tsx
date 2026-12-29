@@ -12,6 +12,8 @@ import { TOUCH } from '../theme/tokens';
 import { Bento, useGridPage, usePanelWidth } from '../ui/bento';
 import { DayDots, GradeSpan, Level, TwoFutures } from '../ui/level';
 import { Press, PrimaryButton, Row, TextButton, Txt } from '../ui/primitives';
+import { SubjectBadge } from '../ui/icon';
+import { iconOf } from '../ui/subjectIcon';
 import { Screen, TitleBar } from '../ui/shell';
 import { Unfold } from '../ui/swap';
 
@@ -76,6 +78,7 @@ export function ProgressScreen() {
               style={{ paddingVertical: 10 }}
             >
               <Row gap={12} style={{ marginBottom: 6 }}>
+                <SubjectBadge icon={iconOf(skill)} color={t.hue(skill.hue_index)} />
                 <Txt v="rowTitle" style={{ flex: 1 }}>
                   {skill.name}
                 </Txt>
@@ -115,7 +118,7 @@ export function ProgressScreen() {
               accessibilityLabel={`${topic.title}, ${skill.name}, failed or hard ${times} times`}
               style={{ minHeight: TOUCH, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 14 }}
             >
-              <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: t.hue(skill.hue_index) }} />
+              <SubjectBadge icon={iconOf(skill)} color={t.hue(skill.hue_index)} />
               <Txt style={{ flex: 1 }}>{topic.title}</Txt>
               <Txt v="secondary" c={t.c.mut}>{`hard ${times} times`}</Txt>
             </Press>

@@ -158,12 +158,12 @@ export function PlusFlight() {
 
   return (
     <View ref={box} onLayout={measure} pointerEvents="none" style={StyleSheet.absoluteFill} aria-hidden>
-      {flight ? <Drop {...flight.drop} x={flight.drop.x - origin.x} y={flight.drop.y - origin.y} fill={flight.waits ? tint(t.c.acc, t.c.edge, flight.drop.near) : t.c.acc} /> : null}
+      {flight ? <Drop {...flight.drop} x={flight.drop.x - origin.x} y={flight.drop.y - origin.y} fill={tint(t.c.bar, flight.waits ? t.c.edge : t.c.acc, flight.drop.near)} /> : null}
     </View>
   );
 }
 
-function Drop({ x, y, r, stretch, plus, fill }: FlyingDrop & { fill: string }) {
+function Drop({ x, y, r, stretch, plus, near, fill }: FlyingDrop & { fill: string }) {
   const t = useTheme();
   // The drawing moves in whole pixels and the drop makes up the rest inside it, or the two would tremble.
   const left = Math.floor(x) - ROOM;
@@ -177,7 +177,7 @@ function Drop({ x, y, r, stretch, plus, fill }: FlyingDrop & { fill: string }) {
         <Path d={dropPath(c, stretch)} fill={fill} />
         <Path
           d={`M${c.x.toFixed(2)} ${(mid - arm).toFixed(2)}v${(2 * arm).toFixed(2)}M${(c.x - arm).toFixed(2)} ${mid.toFixed(2)}h${(2 * arm).toFixed(2)}`}
-          stroke={t.c.accFg}
+          stroke={tint(t.c.barFg, t.c.accFg, near)}
           strokeWidth={plus / 12}
           strokeLinecap="round"
         />

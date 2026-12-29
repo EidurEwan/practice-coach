@@ -46,8 +46,10 @@ function set(d: Doc) {
 }
 const open = (el: () => React.ReactElement) => { shown = el; act(draw); };
 const page = () => tree!.root.findAll((n) => (n.type as unknown) === 'Text' || n.type === Text).filter((n) => !n.children.some((c) => typeof c !== 'string')).map((n) => n.children.join('')).join('\n');
+/** An answer is an icon, so it is found by its name: "OK. What it means. Back in 6 days". */
+const named = (name: unknown, label: string) => typeof name === 'string' && (name === label || name.startsWith(`${label}. `));
 const press = (label: string) => {
-  const hit = tree!.root.findAll((n) => typeof n.props.onPress === 'function' && n.findAll((x) => x.children.length === 1 && x.children[0] === label).length > 0);
+  const hit = tree!.root.findAll((n) => typeof n.props.onPress === 'function' && (named(n.props.accessibilityLabel, label) || n.findAll((x) => x.children.length === 1 && x.children[0] === label).length > 0));
   act(() => { hit[hit.length - 1].props.onPress(); });
   act(() => { jest.advanceTimersByTime(3000); });
 };
@@ -61,20 +63,12 @@ const claude = { ...doc().settings, claude_questions: true };
 beforeEach(() => { jest.useFakeTimers(); mockNav.go.mockClear(); });
 afterEach(() => { act(() => tree?.unmount()); tree = null; jest.useRealTimers(); });
 
-test('a short day and back', () => {
-  set(doc({ skills: [maths], topics: ['a', 'b', 'c', 'd'].map((id) => due(id)) }));
+test('Today names the subject beside its icon, and says homework in full to a screen reader', () => {
+  set(doc({ skills: [{ ...maths, homework: [{ id: 'h', title: 'Sheet 4', due_on: addDays(DAY, 2), done_on: null, not_before: null }] }], topics: [due('a')] }));
   open(() => <TodayScreen />);
-  expect(page()).toContain('Four things today');
-  press('Short day');
   expect(page()).toContain('Two things today');
-  press('Full day');
-  expect(page()).toContain('Four things today');
-});
-
-test('is not offered when it would change nothing', () => {
-  set(doc({ skills: [maths], topics: [due('a'), due('b')] }));
-  open(() => <TodayScreen />);
-  expect(page()).not.toContain('Short day');
+  expect(page()).toMatch(/Maths\nSheet 4\nFriday/);
+  expect(tree!.root.findAll((n) => n.props.accessibilityLabel === 'Homework, due Friday').length).toBeGreaterThan(0);
 });
 
 test('a failed topic asks what went wrong, also on the last one', () => {
@@ -110,7 +104,7 @@ test('a mistake is an exercise, and a slip can be undone', () => {
   set(doc({ skills: [maths], topics: [due('a', { due_on: '2026-09-01', mistakes: [{ ...mistake, clean: 1 }] }), due('b')] }));
   open(() => <SessionScreen />);
   press('OK');
-  expect(page()).toMatch(/A mistake to fix:[\s\S]*Lost a sign[\s\S]*Did it happen again\?/);
+  expect(page()).toMatch(/Lost a sign[\s\S]*Did it happen again\?/);
   press('No');
   expect(live.topics[0].mistakes[0].fixed_on).toBe(DAY);
 });

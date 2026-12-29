@@ -55,6 +55,7 @@ const texts = () =>
     .filter((n) => !n.children.some((c) => typeof c !== 'string'))
     .map((n) => n.children.join(''))
     .filter((s, i, all) => s && all.indexOf(s) === i);
+const labels = () => tree!.root.findAll((n) => typeof n.props.accessibilityLabel === 'string').map((n) => n.props.accessibilityLabel as string);
 const page = () => texts().join('\n');
 const press = (label: string) => {
   const hit = tree!.root.findAll((n) => typeof n.props.onPress === 'function' && n.findAll((x) => x.children.length === 1 && x.children[0] === label).length > 0);
@@ -133,6 +134,7 @@ describe('Today on the first day back', () => {
     given(doc({ skills: [maths], topics: [later('a', 4), due('b'), due('c'), moved], reviews: [rated('a')] }), back);
     show(<TodayScreen />);
     expect(texts()).toContain('Two things left');
+    expect(texts()).toContain('Continue');
     expect(page()).not.toMatch(/Welcome back|to start with/);
   });
 });
@@ -149,14 +151,14 @@ describe('Plan', () => {
       later: 0,
     });
     show(<PlanScreen />);
-    expect(texts()).toEqual(expect.arrayContaining(['Today', 'Friday', 'Day off', 'Monday', 'Days off, back Fri 21 Aug', 'Sheet 4 is due']));
+    expect(texts()).toEqual(expect.arrayContaining(['12', 'Wed', '14', 'Fri', 'Day off', '17', 'Mon', 'Days off, back Fri 21 Aug', 'Sheet 4 is due']));
   });
 
   test('with nothing but a break, it still says how to fill it', () => {
     given(doc({ skills: [maths] }), { kind: 'off', until: addDays(DAY, 1) });
     comingDays.mockReturnValue({ days: [{ day: DAY, off: DAY, lines: [] }], later: 0 });
     show(<PlanScreen />);
-    expect(texts()).toEqual(expect.arrayContaining(['Today', 'Day off', 'Add topics']));
+    expect(texts()).toEqual(expect.arrayContaining(['Wed', 'Day off', 'Add topics']));
   });
 
   test('an exam further off has its own line, with the weeks up to it', () => {
@@ -193,7 +195,7 @@ describe('Practice', () => {
     given(doc({ skills: [maths], topics: [due('a')] }), { kind: 'normal' });
     comesBackIn.mockImplementation((...a: unknown[]) => answers[a[3] as Rating]);
     show(<SessionScreen />);
-    expect(texts()).toEqual(expect.arrayContaining(['tomorrow', '6 days', '9 days', '23 days']));
+    expect(texts()).toEqual(expect.arrayContaining(['1 day', '6 days', '9 days', '23 days']));
     const names = tree!.root.findAll((n) => typeof n.props.accessibilityLabel === 'string').map((n) => n.props.accessibilityLabel);
     expect(names.some((n: string) => /^OK\. .*back in 9 days$/.test(n))).toBe(true);
     show(<SessionScreen />);
@@ -205,7 +207,7 @@ describe('Practice', () => {
     const undoable: UndoEntry = { topic: due('a'), reviewId: 'r-a', title: a.title, rating: 'ok', nextInterval: 4 };
     given(doc({ skills: [maths], topics: [a, due('b')], reviews: [rated('a')] }), { kind: 'normal' }, { undoable });
     show(<SessionScreen />);
-    expect(page()).toContain(': back in 6 days');
+    expect(labels()).toContain('Undo. Topic a: back in 6 days');
   });
 });
 
@@ -223,10 +225,10 @@ describe('with the real engine', () => {
     show(<TodayScreen />);
     expect(texts()).toEqual(expect.arrayContaining(['Day off', 'You can close the app. You start again on Friday.', 'Practise anyway']));
     show(<PlanScreen />);
-    expect(texts()).toEqual(expect.arrayContaining(['Today', 'Days off, back Fri 14 Aug', 'Friday']));
+    expect(texts()).toEqual(expect.arrayContaining(['Wed', 'Days off, back Fri 14 Aug', 'Fri']));
 
     show(<SessionScreen more />);
-    expect(texts()).toContain('1 of 1');
+    expect(labels()).toContain('1 of 1');
     const rest = d.topics.find((x) => !texts().includes(x.title))!;
     const first = d.topics.find((x) => x !== rest)!;
     live({ ...d, topics: [{ ...first, due_on: addDays(DAY, 4) }, rest], reviews: [rated(first.id)] });
@@ -252,7 +254,7 @@ describe('with the real engine', () => {
     show(<TodayScreen />);
     expect(texts()).toEqual(expect.arrayContaining(["You're done\nfor today", 'Do one more anyway']));
     show(<SessionScreen more />);
-    expect(texts()).toContain('4 of 4');
+    expect(labels()).toContain('4 of 4');
   });
 });
 

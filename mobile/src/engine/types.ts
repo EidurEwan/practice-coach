@@ -39,6 +39,8 @@ export type Skill = {
   physical_kind: PhysicalKind | null;
   /** Position in the skill-hue cycle. Fixed at creation so a colour never moves. */
   hue_index: number;
+  /** The icon picked by hand. Null while it follows from the name (`src/ui/subjectIcon.ts`). */
+  icon: string | null;
   /** Free text: "HL", "A-Level", "Grade 6". Shown, never computed with. */
   level: string | null;
   /**

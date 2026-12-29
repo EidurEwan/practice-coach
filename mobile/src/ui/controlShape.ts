@@ -14,13 +14,14 @@ export const behind = (t: number) => easeInOut(clamp((t - 0.2) / 0.8));
 
 type Bar = { width: number; height: number; top: number; corner: number };
 
-/** A rounded bar with its front at `a` and its back at `b`: the further apart, the thinner its waist. */
+/** A rounded bar with its front at `a` and its back at `b`: the further apart, the thinner its waist, if it is a long one. */
 export function stretchPath(a: number, b: number, { width, height, top, corner }: Bar): string {
   const left = Math.min(a, b);
   const right = Math.max(a, b) + width;
   const bottom = top + height;
   const c = Math.min(corner, height / 2, width / 2);
-  const waist = 0.22 * height * clamp(Math.abs(a - b) / width);
+  // A round one has no flat side to draw in. It would look like a dumbbell, so it only gets longer.
+  const waist = 0.22 * height * clamp(Math.abs(a - b) / width) * clamp(width / height - 1);
   const x0 = left + c;
   const x1 = right - c;
   const mid = (x0 + x1) / 2;

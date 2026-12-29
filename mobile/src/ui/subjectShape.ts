@@ -31,7 +31,7 @@ export function inside(host: Circle, c: Circle): { x: number; y: number } {
   return { x: host.x + (c.x - host.x) * k, y: host.y + (c.y - host.y) * k };
 }
 
-/** Subjects rest 10 apart (see packSubjects), and a neck is gone before that. */
+/** Subjects rest further apart than this (see packSubjects), and a neck is gone before that. */
 const APART = 8;
 
 export type Neck = { d: string; half: number; x1: number; y1: number; x2: number; y2: number };

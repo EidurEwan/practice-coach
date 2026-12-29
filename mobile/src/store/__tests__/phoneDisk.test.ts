@@ -73,7 +73,7 @@ describe('the phone database', () => {
 
 describe('a database from an earlier build', () => {
   /** Fields that came after those tables were gone. */
-  const NEWER = ['past_exams', 'practice_exams', 'exam_not_before', 'mistakes', 'asked'];
+  const NEWER = ['icon', 'past_exams', 'practice_exams', 'exam_not_before', 'mistakes', 'asked'];
   const old = (topicColumns: string[]) => {
     const db = raw();
     db.exec(`

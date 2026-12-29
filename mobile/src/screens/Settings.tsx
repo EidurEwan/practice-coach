@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { Share, View } from 'react-native';
 import { formatShort, formatWithYear } from '../engine/dates';
 import { comingOff } from '../engine/daysOff';
@@ -13,72 +13,93 @@ import { DEFAULT_STUDY_TIME, HAS_CALENDAR, openEvent } from '../notify/calendar'
 import { applyReminders, ensurePermission, loadPrefs, savePrefs } from '../notify/schedule';
 import { useTheme } from '../theme/theme';
 import { DEVICE, ON_DEVICE } from '../ui/copy';
-import { TOUCH } from '../theme/tokens';
 import { DayPicker } from '../ui/DayPicker';
 import { DaysOffPicker } from '../ui/DaysOff';
 import { DEV_TOOLS } from '../ui/dev';
+import { Icon, IconName } from '../ui/icon';
 import { Chevron } from '../ui/icons';
-import { Field, Press, PrimaryButton, Row, Segmented, TextButton, Toggle, Txt } from '../ui/primitives';
-import { Screen, Sheet, TitleBar } from '../ui/shell';
-import { Bento, useGrid, useGridPage } from '../ui/bento';
+import { Field, IconButton, Press, PrimaryButton, Row, Segmented, TextButton, Toggle, Txt } from '../ui/primitives';
+import { Screen, Sheet } from '../ui/shell';
+import { Bento, useGridPage } from '../ui/bento';
 import { StudyTime } from '../ui/StudyTime';
 import { Unfold } from '../ui/swap';
 
-type Open = 'capacity' | 'exam' | 'off' | 'time' | 'theme' | null;
-
-/** One setting: its name, what it does, and either a switch or its value to press. */
+/** What belongs together, on one surface. `title` is only for whoever cannot see that. */
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
-  const grid = useGrid().columns > 1;
   return (
-    <View>
-      <Txt v="section" accessibilityRole="header" style={{ marginTop: grid ? 0 : 32, marginBottom: 2 }}>
-        {title}
-      </Txt>
+    <View accessibilityLabel={title} style={{ marginVertical: -8 }}>
       {children}
     </View>
   );
 }
 
-function Setting({ title, about, value, act, onPress, control, children }: {
+/** Which row is open. One at a time. */
+const Opened = createContext<{ open: string | null; toggle: (title: string) => void }>({ open: null, toggle: () => undefined });
+
+/**
+ * One setting: its icon, its name, and how it is set. A tap on the row opens it,
+ * and there it says what it is for and has what changes it.
+ */
+function Setting({ icon, title, about, value, quiet, control, children }: {
+  icon: IconName;
   title: string;
   about: string;
+  /** How it is set now, beside the arrow that opens it. */
   value?: string;
-  /** The value is something to do, not how it is set. */
-  act?: boolean;
-  onPress?: () => void;
+  /** Nothing to set, only something to open. */
+  quiet?: boolean;
+  /** Set right on the row. */
   control?: React.ReactNode;
+  /** What changes it, once it is open. */
   children?: React.ReactNode;
 }) {
   const t = useTheme();
+  const { open, toggle } = useContext(Opened);
+  const on = open === title;
   return (
-    <View style={{ paddingVertical: 10 }}>
-      <Row gap={16} style={{ minHeight: 52 }}>
-        <View style={{ flex: 1 }}>
-          <Txt v="rowTitle">{title}</Txt>
-          <Txt v="small" c={t.c.mut}>
-            {about}
+    <View>
+      <Row gap={12} style={{ minHeight: 58 }}>
+        <Press
+          scale={1}
+          hitSlop={0}
+          onPress={() => toggle(title)}
+          accessibilityLabel={value === undefined ? `About ${title}` : quiet ? title : `${title}: ${value || 'Not set'}`}
+          accessibilityState={{ expanded: on }}
+          style={{ flex: 1, minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 14 }}
+        >
+          <View style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: t.c.bg }}>
+            <Icon name={icon} size={22} color={t.c.tx} />
+          </View>
+          <Txt v="rowTitle" style={{ flex: 1 }}>
+            {title}
           </Txt>
-        </View>
-        {control ?? (value ? (
-          act ? (
-            <TextButton label={value} color={t.c.tx} onPress={onPress} style={{ minWidth: TOUCH, alignItems: 'flex-end' }} />
-          ) : (
-            <Press onPress={onPress} accessibilityLabel={`${title}: ${value}`} accessibilityState={{ expanded: !!children }} style={{ minWidth: TOUCH, maxWidth: '60%', minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 10 }}>
-              <Txt v="secondary" c={t.c.mut} style={{ flexShrink: 1, textAlign: 'right' }}>
+          {value === undefined ? null : (
+            <>
+              <Txt v="secondary" c={t.c.mut}>
                 {value}
               </Txt>
-              <Chevron open={!!children} color={t.c.mut} />
-            </Press>
-          )
-        ) : null)}
+              <Chevron open={on} color={t.c.mut} />
+            </>
+          )}
+        </Press>
+        {control}
       </Row>
-      <Unfold style={{ paddingTop: 10, paddingBottom: 6 }}>{children}</Unfold>
+      <Unfold style={{ paddingBottom: 14 }}>
+        {on ? (
+          <>
+            <Txt v="secondary" c={t.c.mut} style={{ marginBottom: children ? 12 : 0 }}>
+              {about}
+            </Txt>
+            {children}
+          </>
+        ) : null}
+      </Unfold>
     </View>
   );
 }
 
 /** On the web a daily event in the calendar does what a reminder does on a phone. */
-function StudyTimeSetting({ saved, open, onToggle, onAdded }: { saved: ReminderPrefs; open: boolean; onToggle: () => void; onAdded: (p: ReminderPrefs) => void }) {
+function StudyTimeSetting({ saved, onAdded }: { saved: ReminderPrefs; onAdded: (p: ReminderPrefs) => void }) {
   const t = useTheme();
   const [time, setTime] = useState(saved.enabled ? saved.time : DEFAULT_STUDY_TIME);
   const add = () => {
@@ -88,17 +109,13 @@ function StudyTimeSetting({ saved, open, onToggle, onAdded }: { saved: ReminderP
     onAdded(next);
   };
   return (
-    <Setting title="Study time" about="A daily event in your calendar, also on days off" value={saved.enabled ? timeLabel(saved.time) : 'Not set'} onPress={onToggle}>
-      {open ? (
-        <>
-          <StudyTime value={time} onChange={setTime} />
-          <PrimaryButton label="Add to calendar" onPress={add} style={{ marginTop: 12 }} />
-          {saved.enabled ? (
-            <Txt v="small" c={t.c.mut} style={{ marginTop: 8 }}>
-              To change the time, delete the old event in your calendar and add the new one.
-            </Txt>
-          ) : null}
-        </>
+    <Setting icon="clock" title="Study time" about="A daily event in your calendar, also on days off." value={saved.enabled ? timeLabel(saved.time) : ''}>
+      <StudyTime value={time} onChange={setTime} />
+      <PrimaryButton label="Add to calendar" onPress={add} style={{ marginTop: 12 }} />
+      {saved.enabled ? (
+        <Txt v="small" c={t.c.mut} style={{ marginTop: 8 }}>
+          To change the time, delete the old event in your calendar and add the new one.
+        </Txt>
       ) : null}
     </Setting>
   );
@@ -114,8 +131,8 @@ export function SettingsScreen() {
   const off = comingOff(settings.days_off, store.day);
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
-  const [open, setOpen] = useState<Open>(null);
-  const toggle = (k: Open) => () => setOpen((o) => (o === k ? null : k));
+  const [open, setOpen] = useState<string | null>(null);
+  const opened = useMemo(() => ({ open, toggle: (title: string) => setOpen((o) => (o === title ? null : title)) }), [open]);
   const [reminders, setReminders] = useState(DEFAULT_REMINDERS);
   const [loaded, setLoaded] = useState(false);
   const [reminderNote, setReminderNote] = useState<string | null>(null);
@@ -177,104 +194,114 @@ export function SettingsScreen() {
   };
 
   const account = !auth.signedIn
-    ? `Not signed in. Saved ${ON_DEVICE}`
+    ? `Not signed in. Saved ${ON_DEVICE}.`
     : auth.sync.error
       ? `${auth.sync.error} Everything is safe ${ON_DEVICE}.`
       : auth.sync.status === 'syncing'
-        ? 'Saving a copy to your account'
-        : `${auth.email ?? 'Signed in'}. Saved ${syncedAt ?? 'just now'}`;
+        ? 'Saving a copy to your account.'
+        : `${auth.email ?? 'Signed in'}. Saved ${syncedAt ?? 'just now'}.`;
 
   return (
     <Screen style={grid}>
-      <TitleBar title="Settings" onBack={nav.back} />
-      <Bento bare per={2} style={grid ? { marginTop: 22 } : null}>
+      <Row gap={2}>
+        <IconButton name="back" size={26} label="Back" edge="left" color={t.c.tx} onPress={nav.back} />
+        <Txt v="screenTitle" accessibilityRole="header">
+          Settings
+        </Txt>
+      </Row>
+      <Opened.Provider value={opened}>
+      <Bento per={2} gap={12} style={{ marginTop: 16 }}>
         <Group title="Studying">
-        <Setting title="Topics a day" about="Homework is extra" value={String(settings.daily_capacity)} onPress={toggle('capacity')}>
-          {open === 'capacity' ? (
+          <Setting icon="stack" title="Topics a day" about="Homework is extra." value={String(settings.daily_capacity)}>
             <Segmented
               value={String(settings.daily_capacity)}
               onChange={(v) => store.updateSettings({ daily_capacity: Number(v) })}
               options={[4, 6, 8, 12].map((n) => ({ key: String(n), label: String(n) }))}
             />
-          ) : null}
-        </Setting>
+          </Setting>
 
-        <Setting title="Exam date" about="For subjects without their own" value={settings.exam_date ? formatWithYear(settings.exam_date) : 'Not set'} onPress={toggle('exam')}>
-          {open === 'exam' ? (
-            <>
-              <DayPicker
-                value={settings.exam_date}
-                min={store.day}
-                onChange={(exam_date) => {
-                  store.updateSettings({ exam_date });
+          <Setting icon="cap" title="Exam date" about="For subjects without their own." value={settings.exam_date ? formatWithYear(settings.exam_date) : ''}>
+            <DayPicker
+              value={settings.exam_date}
+              min={store.day}
+              onChange={(exam_date) => {
+                store.updateSettings({ exam_date });
+                setOpen(null);
+              }}
+            />
+            {settings.exam_date ? (
+              <TextButton
+                label="Clear the date"
+                onPress={() => {
+                  store.updateSettings({ exam_date: null });
                   setOpen(null);
                 }}
               />
-              {settings.exam_date ? (
-                <TextButton
-                  label="Clear the date"
-                  onPress={() => {
-                    store.updateSettings({ exam_date: null });
-                    setOpen(null);
-                  }}
-                />
-              ) : null}
-              <Txt v="label" style={{ marginTop: 10, marginBottom: 8 }}>
-                Exam-like practice starts
-              </Txt>
-              <Segmented
-                value={String(settings.pre_deadline_days)}
-                onChange={(v) => store.updateSettings({ pre_deadline_days: Number(v) })}
-                options={[7, 14, 21, 30].map((n) => ({ key: String(n), label: String(n) }))}
-              />
-              <Txt v="small" c={t.c.mut} style={{ marginTop: 6 }}>
-                Days before the exam
-              </Txt>
-            </>
-          ) : null}
-        </Setting>
+            ) : null}
+            <Txt v="label" style={{ marginTop: 10, marginBottom: 8 }}>
+              Exam-like practice starts
+            </Txt>
+            <Segmented
+              value={String(settings.pre_deadline_days)}
+              onChange={(v) => store.updateSettings({ pre_deadline_days: Number(v) })}
+              options={[7, 14, 21, 30].map((n) => ({ key: String(n), label: String(n) }))}
+            />
+            <Txt v="small" c={t.c.mut} style={{ marginTop: 6 }}>
+              Days before the exam
+            </Txt>
+          </Setting>
 
-        <Setting
-          title="Days off"
-          about="Reviews are planned around them"
-          // On a narrow phone the value takes two lines, and a date is never split over them.
-          value={!off.length ? 'None' : off.length > 1 ? `${off.length} planned` : off[0].from > store.day ? formatShort(off[0].from) : 'Now'}
-          onPress={toggle('off')}
-        >
-          {open === 'off' ? <DaysOffPicker value={settings.days_off} day={store.day} onChange={(days_off) => store.updateSettings({ days_off })} /> : null}
-        </Setting>
+          <Setting
+            icon="moon"
+            title="Days off"
+            about="Reviews are planned around them."
+            value={!off.length ? '' : off.length > 1 ? `${off.length} planned` : off[0].from > store.day ? formatShort(off[0].from) : 'Now'}
+          >
+            <DaysOffPicker value={settings.days_off} day={store.day} onChange={(days_off) => store.updateSettings({ days_off })} />
+          </Setting>
 
-        <Setting
-          title="Claude and memory estimate"
-          about="Claude asks you questions and checks photos of your work, and you see how much you probably remember"
-          control={<Toggle label="Claude and memory estimate" value={settings.claude_questions} onChange={(claude_questions) => store.updateSettings({ claude_questions })} />}
-        />
-
+          <Setting
+            icon="ask"
+            title="Claude"
+            about="Claude asks you questions and checks photos of your work, and you see how much you probably remember."
+            control={<Toggle label="Claude and memory estimate" value={settings.claude_questions} onChange={(claude_questions) => store.updateSettings({ claude_questions })} />}
+          />
         </Group>
 
         <Group title="The app">
-        {HAS_CALENDAR ? (
-          <StudyTimeSetting key={String(loaded)} saved={reminders} open={open === 'time'} onToggle={toggle('time')} onAdded={setReminders} />
-        ) : (
-        <Setting
-          // Reading the saved setting is not a change, so the row starts afresh instead of moving.
-          key={String(loaded)}
-          title="Daily reminder"
-          about={reminders.enabled ? `At ${timeLabel(reminders.time)}, only when there is something to do` : (reminderNote ?? 'Only when there is something to do')}
-          control={<Toggle label="Daily reminder" value={reminders.enabled} onChange={toggleReminders} />}
-        >
-          {reminders.enabled ? (
-            <>
-              <Segmented
-                value={reminders.time}
-                onChange={(time) => setReminderTime(time)}
-                options={[
-                  { key: '07:00', label: '7 am' },
-                  { key: '08:00', label: '8 am' },
-                  { key: '16:00', label: '4 pm' },
-                  { key: '19:30', label: '7:30' },
-                ]}
-              />
+          {HAS_CALENDAR ? (
+            <StudyTimeSetting key={String(loaded)} saved={reminders} onAdded={setReminders} />
+          ) : (
+            <Setting
+              // Reading the saved setting is not a change, so the row starts afresh instead of moving.
+              key={String(loaded)}
+              icon="bell"
+              title="Daily reminder"
+              about={reminders.enabled ? `At ${timeLabel(reminders.time)}, only when there is something to do.` : 'Only when there is something to do.'}
+              control={
+                <Toggle
+                  label="Daily reminder"
+                  value={reminders.enabled}
+                  onChange={(on) => {
+                    // The time is picked here, and a refusal is explained here too.
+                    setOpen('Daily reminder');
+                    void toggleReminders(on);
+                  }}
+                />
+              }
+            >
+              {reminders.enabled ? (
+                <Segmented
+                  value={reminders.time}
+                  onChange={(time) => setReminderTime(time)}
+                  options={[
+                    { key: '07:00', label: '7 am' },
+                    { key: '08:00', label: '8 am' },
+                    { key: '16:00', label: '4 pm' },
+                    { key: '19:30', label: '7:30' },
+                  ]}
+                />
+              ) : null}
               {/* Known a moment after the switch, once the week has been counted. */}
               <Unfold style={{ paddingTop: 8 }}>
                 {reminderNote ? (
@@ -283,111 +310,131 @@ export function SettingsScreen() {
                   </Txt>
                 ) : null}
               </Unfold>
-            </>
-          ) : null}
-        </Setting>
-        )}
+            </Setting>
+          )}
 
-        <Setting
-          title="Appearance"
-          about={settings.theme === 'system' ? `Follows your ${DEVICE}` : 'Set by you'}
-          value={{ system: 'Automatic', light: 'Light', dark: 'Dark' }[settings.theme]}
-          onPress={toggle('theme')}
-        >
-          {open === 'theme' ? (
-            <Segmented
-              value={settings.theme}
-              onChange={(v) => store.updateSettings({ theme: v as ThemeChoice })}
-              options={[
-                { key: 'system', label: 'Automatic' },
-                { key: 'light', label: 'Light' },
-                { key: 'dark', label: 'Dark' },
-              ]}
-            />
-          ) : null}
-        </Setting>
+          <Setting
+            icon="sun"
+            title="Look"
+            about={`Follow your ${DEVICE}, always light, or always dark.`}
+            control={
+              <View style={{ width: 148 }}>
+                <Segmented
+                  value={settings.theme}
+                  onChange={(v) => store.updateSettings({ theme: v as ThemeChoice })}
+                  options={[
+                    { key: 'system', label: 'Automatic', icon: 'phone' },
+                    { key: 'light', label: 'Light', icon: 'sun' },
+                    { key: 'dark', label: 'Dark', icon: 'moon' },
+                  ]}
+                />
+              </View>
+            }
+          />
 
-        <Setting act title="Tour of the app" about="What each page is for" value="Show me" onPress={() => nav.look(0)} />
+          <Setting icon="compass" title="Tour" about="What each page is for." control={<IconButton name="play" label="Start the tour" edge="right" color={t.c.tx} onPress={() => nav.look(0)} />} />
 
-        <Setting act title="Example day" about="How your answers decide when a topic is back" value="Show me" onPress={() => nav.go({ name: 'tour', step: 1 })} />
-
+          <Setting
+            icon="bulb"
+            title="Example day"
+            about="How your answers decide when a topic is back."
+            control={<IconButton name="play" label="Show the example day" edge="right" color={t.c.tx} onPress={() => nav.go({ name: 'tour', step: 1 })} />}
+          />
         </Group>
 
         <Group title={ACCOUNTS_ENABLED ? 'Account and data' : 'Data'}>
-        {ACCOUNTS_ENABLED ? (
+          {ACCOUNTS_ENABLED ? (
+            <Setting
+              icon="cloud"
+              title="Account"
+              about={account}
+              control={
+                !auth.signedIn ? (
+                  <TextButton label="Sign in" color={t.c.tx} onPress={() => nav.go({ name: 'account', from: 'settings', step: 'welcome' })} />
+                ) : auth.sync.error ? (
+                  <TextButton label="Try again" color={t.c.tx} onPress={() => void auth.syncNow()} />
+                ) : (
+                  <Icon name={auth.sync.status === 'syncing' ? 'review' : 'ok'} label={auth.sync.status === 'syncing' ? 'Saving' : 'Saved'} color={t.c.tx} />
+                )
+              }
+            >
+              {auth.signedIn ? (
+                <Row gap={24} style={{ flexWrap: 'wrap', marginVertical: -8 }}>
+                  <TextButton label="Sign out" color={t.c.tx} onPress={() => void auth.signOut()} />
+                  <TextButton
+                    label="Delete account"
+                    onPress={() =>
+                      confirm('Delete account', `Removes the copy on the server within 30 days. What is ${ON_DEVICE} stays until you erase it.`, 'Delete', () => {
+                        auth.deleteAccount().catch((e) => tell('Could not delete the account', String(e.message ?? e)));
+                      })
+                    }
+                  />
+                </Row>
+              ) : null}
+            </Setting>
+          ) : null}
+
           <Setting
-            act
-            title="Account"
-            about={account}
-            value={!auth.signedIn ? 'Sign in' : auth.sync.error ? 'Try again' : 'Sign out'}
-            onPress={() => {
-              if (!auth.signedIn) nav.go({ name: 'account', from: 'settings', step: 'welcome' });
-              else if (auth.sync.error) void auth.syncNow();
-              else void auth.signOut();
-            }}
+            icon="book"
+            title="Your data"
+            about="Save a copy, or bring one back."
+            control={
+              <Row gap={0} style={{ marginRight: -10 }}>
+                <IconButton name="save" label="Export" color={t.c.tx} onPress={exportAll} />
+                <IconButton name="load" label="Import" color={t.c.tx} onPress={() => setImportOpen(true)} />
+              </Row>
+            }
           />
-        ) : null}
 
-        <Setting
-          title="Your data"
-          about="Keep a copy, or bring one back"
-          control={
-            <Row gap={18}>
-              <TextButton label="Export" color={t.c.tx} onPress={exportAll} />
-              <TextButton label="Import" color={t.c.tx} onPress={() => setImportOpen(true)} />
-            </Row>
-          }
-        />
-
+          <Setting icon="trash" title="Erase everything" about={`Every subject, topic and rating ${ON_DEVICE}. This cannot be undone.`} value="" quiet>
+            <PrimaryButton
+              label="Erase everything"
+              tone="danger"
+              onPress={() => confirm('Erase everything', `Every subject, topic and rating ${ON_DEVICE}. This cannot be undone.`, 'Erase', () => void store.eraseEverything())}
+            />
+          </Setting>
         </Group>
 
         {DEV_TOOLS ? (
           <Group title="For testing">
             <Setting
-              act
-              title="Today"
-              about="Makes everything you did today still to do"
-              value="Reset the day"
-              onPress={() => {
-                store.resetDay();
-                nav.go({ name: 'today' });
-              }}
+              icon="review"
+              title="Reset the day"
+              about="Makes everything you did today still to do."
+              control={
+                <IconButton
+                  name="play"
+                  label="Reset the day"
+                  edge="right"
+                  color={t.c.tx}
+                  onPress={() => {
+                    store.resetDay();
+                    nav.go({ name: 'today' });
+                  }}
+                />
+              }
             />
             <Setting
-              act
+              icon="phone"
               title="First run"
-              about="The example, setup and tour, as for someone new. Keeps what you have"
-              value="Show it"
-              onPress={() => {
-                store.updateSettings({ onboarded: false });
-                nav.go({ name: 'tour', step: 1 });
-              }}
+              about="The example, setup and tour, as for someone new. Keeps what you have."
+              control={
+                <IconButton
+                  name="play"
+                  label="Show the first run"
+                  edge="right"
+                  color={t.c.tx}
+                  onPress={() => {
+                    store.updateSettings({ onboarded: false });
+                    nav.go({ name: 'tour', step: 1 });
+                  }}
+                />
+              }
             />
           </Group>
         ) : null}
       </Bento>
-
-      <Row gap={24} style={{ marginTop: 14, flexWrap: 'wrap' }}>
-        {ACCOUNTS_ENABLED && auth.signedIn ? (
-          <>
-            {auth.sync.error ? <TextButton label="Sign out" onPress={() => void auth.signOut()} /> : null}
-            <TextButton
-              label="Delete account"
-              onPress={() =>
-                confirm('Delete account', `Removes the copy on the server within 30 days. What is ${ON_DEVICE} stays until you erase it.`, 'Delete', () => {
-                  auth.deleteAccount().catch((e) => tell('Could not delete the account', String(e.message ?? e)));
-                })
-              }
-            />
-          </>
-        ) : null}
-        <TextButton
-          label="Erase everything"
-          onPress={() =>
-            confirm('Erase everything', `Every subject, topic and rating ${ON_DEVICE}. This cannot be undone.`, 'Erase', () => void store.eraseEverything())
-          }
-        />
-      </Row>
+      </Opened.Provider>
 
       <Sheet open={importOpen} onClose={() => setImportOpen(false)}>
         <Txt v="sheetTitle">Import</Txt>

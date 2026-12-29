@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Animated, Easing } from 'react-native';
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '../theme/theme';
 import { motion, NATIVE_DRIVER } from '../theme/tokens';
 
@@ -57,16 +57,6 @@ export function Forward({ size = 18, color }: IconProps) {
   );
 }
 
-export function SettingsGlyph({ size = 22, color }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-      <Path d="M4 8h9M19 8h1M4 16h1M11 16h9" />
-      <Circle cx={16} cy={8} r={3} />
-      <Circle cx={8} cy={16} r={3} />
-    </Svg>
-  );
-}
-
 export function Plus({ size = 22, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -79,33 +69,6 @@ export function Close({ size = 22, color }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
       <Path d="M6 6l12 12M18 6L6 18" />
-    </Svg>
-  );
-}
-
-/** A stack of cards, which is what Today is. */
-export function TodayGlyph({ size = 22, color }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-      <Rect x={4} y={4} width={16} height={11} rx={2.5} />
-      <Path d="M6 18.5h12M8 21.5h8" />
-    </Svg>
-  );
-}
-
-export function PlanGlyph({ size = 22, color }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-      <Rect x={4} y={5} width={16} height={15} rx={2.5} />
-      <Path d="M4 10h16M9 3v4M15 3v4" />
-    </Svg>
-  );
-}
-
-export function SubjectsGlyph({ size = 22, color }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-      <Path d="M4 6h16M4 12h11M4 18h6" />
     </Svg>
   );
 }

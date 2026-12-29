@@ -18,6 +18,7 @@ import Svg, { Path } from 'react-native-svg';
 import { useTheme } from '../theme/theme';
 import { HIT_SLOP, motion, NATIVE_DRIVER, ON_HUE, radius, TOUCH, type, uiFont } from '../theme/tokens';
 import { ahead, behind, covered, fillInset, mixHex, stretchPath } from './controlShape';
+import { Icon, IconName, SubjectBadge } from './icon';
 import { Circle } from './metaball';
 import { useBlobs, useTween } from './motion';
 
@@ -213,11 +214,11 @@ export function Dot({ color, size = 8 }: { color: string; size?: number }) {
 }
 
 /** One line of a list: a subject, a name, and when. */
-export function LineItem({ color, title, note, children }: { color: string; title: string; note?: string; children?: React.ReactNode }) {
+export function LineItem({ color, icon, title, note, children }: { color: string; icon?: IconName; title: string; note?: string; children?: React.ReactNode }) {
   const t = useTheme();
   return (
     <View style={{ minHeight: 46, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-      <Dot color={color} size={20} />
+      {icon ? <SubjectBadge icon={icon} color={color} /> : <Dot color={color} size={20} />}
       <Txt v="rowTitle" style={{ flex: 1 }}>
         {title}
       </Txt>
@@ -331,7 +332,8 @@ export function Segmented<T extends string>({
   onChange,
   height = TOUCH,
 }: {
-  options: { key: T; label: string }[];
+  /** With an icon, that is what is seen and the label is only its name. */
+  options: { key: T; label: string; icon?: IconName }[];
   value: T;
   onChange: (key: T) => void;
   height?: number;
@@ -365,6 +367,7 @@ export function Segmented<T extends string>({
             key={o.key}
             scale={0.98}
             onPress={() => onChange(o.key)}
+            accessibilityLabel={o.label}
             accessibilityState={{ selected: on }}
             style={{
               flex: 1,
@@ -375,9 +378,13 @@ export function Segmented<T extends string>({
               backgroundColor: on && !travelling ? t.c.raised : 'transparent',
             }}
           >
-            <Txt v="secondary" c={mixHex(t.c.mut, t.c.tx, lit)} style={{ fontWeight: '600' }} numberOfLines={1}>
-              {o.label}
-            </Txt>
+            {o.icon ? (
+              <Icon name={o.icon} size={20} color={mixHex(t.c.mut, t.c.tx, lit)} />
+            ) : (
+              <Txt v="secondary" c={mixHex(t.c.mut, t.c.tx, lit)} style={{ fontWeight: '600' }} numberOfLines={1}>
+                {o.label}
+              </Txt>
+            )}
           </Press>
         );
       })}
@@ -467,6 +474,35 @@ export function TextButton({
       <Txt v={color ? 'body' : 'secondary'} c={color ?? t.c.mut} style={{ fontWeight: color ? '600' : '400' }}>
         {label}
       </Txt>
+    </Press>
+  );
+}
+
+/** A small filled button with an icon and its words, for the top of a page. */
+export function PillButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Press onPress={onPress} style={{ minHeight: TOUCH, paddingLeft: 14, paddingRight: 18, borderRadius: TOUCH / 2, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: t.c.surf }}>
+      <Icon name={icon} size={22} color={t.c.tx} />
+      <Txt v="rowTitle">{label}</Txt>
+    </Press>
+  );
+}
+
+/** A button that is only an icon. It always has a name, for whoever cannot see it. */
+export function IconButton({ name, label, onPress, color, size = 24, expanded, edge }: { name: IconName; label: string; onPress: () => void; color?: string; size?: number; expanded?: boolean; edge?: 'left' | 'right' }) {
+  const t = useTheme();
+  // At an edge the drawing lines up with the page, and the room for the finger reaches past it.
+  const out = -(TOUCH - size) / 2;
+  return (
+    <Press
+      onPress={onPress}
+      hitSlop={0}
+      accessibilityLabel={label}
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
+      style={{ width: TOUCH, height: TOUCH, marginLeft: edge === 'left' ? out : 0, marginRight: edge === 'right' ? out : 0, alignItems: 'center', justifyContent: 'center' }}
+    >
+      <Icon name={name} size={size} color={color ?? t.c.mut} />
     </Press>
   );
 }

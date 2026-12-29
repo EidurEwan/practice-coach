@@ -2,30 +2,31 @@ import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, 
 import { Animated, Easing, Linking, Platform, ScrollView, StyleProp, useWindowDimensions, View, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { comesBackIn } from '../engine/arrange';
-import { backIn, daysBetween, formatLong, inWords } from '../engine/dates';
+import { backIn, daysBetween, inWords } from '../engine/dates';
 import { mistakeMessage, writeExamMessage } from '../engine/claude';
 import { ExamStep, numbered } from '../engine/exams';
 import { LATER, MistakeStep, openMistakes, SOON } from '../engine/mistakes';
-import { buildPlan, PlanItem } from '../engine/plan';
+import { buildPlan, methodShort, PlanItem } from '../engine/plan';
 import { previewRatings } from '../engine/schedule';
-import { claudePrompt, doneOn, HomeworkStep, needsRepair, oneMore, repairSteps, stepsFor } from '../engine/session';
+import { claudePrompt, doneOn, HomeworkStep, needsRepair, oneMore, repairSteps, Step, stepLine, stepsFor } from '../engine/session';
 import { Rating, Skill } from '../engine/types';
 import { useNav } from '../nav/router';
 import { useStore } from '../store/store';
 import { RATING_HELP, RATING_LABEL } from '../theme/colors';
 import { useTheme } from '../theme/theme';
-import { motion, NATIVE_DRIVER, ON_HUE, space, TOUCH } from '../theme/tokens';
+import { HIDDEN, motion, NATIVE_DRIVER, ON_HUE, ON_HUE_INK, space, TOUCH } from '../theme/tokens';
 import { AnswerBeads, reshapes, takeIn } from '../ui/beads';
 import { beadRow } from '../ui/beadShape';
 import { DropScene, letPour, Settle } from '../ui/drops';
 import { finished, reverted, tapped } from '../ui/feedback';
-import { Close } from '../ui/icons';
-import { Field, Press, PrimaryButton, Row, Txt } from '../ui/primitives';
+import { Icon, IconName } from '../ui/icon';
+import { Field, IconButton, Press, PrimaryButton, Row, Txt } from '../ui/primitives';
 import { fitWord, swollen } from '../ui/metaball';
 import { shareText } from '../ui/share';
+import { iconOf } from '../ui/subjectIcon';
 import { useTopColour } from '../ui/topColour';
 import { ExamResultSheet, WorkSheet } from './exerciseParts';
-import { dropOf, isLong } from './Today';
+import { dropOf, dueHow, isLong } from './Today';
 
 /** The four ratings in the order of their rows, and of the 1–4 keys. */
 const KEYED: Rating[] = ['failed', 'hard', 'ok', 'easy'];
@@ -205,8 +206,9 @@ export function SessionScreen({ more = false }: { more?: boolean }) {
   }
 
   // What is on now first, whatever its rank, then the rest in order.
-  const now = weak ? { key: weak.id, color: t.hue(weak.skill.hue_index) } : dropOf(step!, t.hue);
-  const queue = [now, ...steps.map((s) => dropOf(s, t.hue)).filter((d) => d.key !== now.key)];
+  const shown = (s: Step) => ({ ...dropOf(s, t.hue), icon: iconOf(stepLine(s).skill) });
+  const now = weak ? { key: weak.id, color: t.hue(weak.skill.hue_index), icon: iconOf(weak.skill) } : shown(step!);
+  const queue = [now, ...steps.map(shown).filter((d) => d.key !== now.key)];
 
   const item = !weak && step?.kind === 'topic' ? step.item : undefined;
   const exam = !weak && step?.kind === 'exam' ? step : undefined;
@@ -216,7 +218,7 @@ export function SessionScreen({ more = false }: { more?: boolean }) {
     <>
     <Frame
       queue={queue}
-      count={steps.length ? `${weak ? done : done + 1} of ${done + steps.length}` : `${done} of ${done}`}
+      count={{ at: steps.length && !weak ? done + 1 : done, of: done + steps.length }}
       before={before}
       onStop={leave}
     >
@@ -252,11 +254,13 @@ export function SessionScreen({ more = false }: { more?: boolean }) {
 
 /* -------------------------------------------------------------- the frame */
 
-type Pieces = { count: string; before: { title: string; now: string; undo: () => void } | null; onStop: () => void; onUpper: (height: number) => void; arrived: { current: boolean }; asked: { current: number }; sized: boolean; short: boolean };
+/** The one that is on, and how many the day has. */
+type Count = { at: number; of: number };
+type Pieces = { count: Count; before: { title: string; now: string; undo: () => void } | null; onStop: () => void; onUpper: (height: number) => void; arrived: { current: boolean }; asked: { current: number }; sized: boolean; short: boolean };
 const FrameContext = createContext<Pieces | null>(null);
 
 /** The scene behind every card. It outlives them, which is how one drop turns into the next. */
-export function Frame({ queue, count, before, onStop, children }: Pick<Pieces, 'count' | 'before' | 'onStop'> & { queue: { key: string; color: string }[]; children: React.ReactNode }) {
+export function Frame({ queue, count, before, onStop, children }: Pick<Pieces, 'count' | 'before' | 'onStop'> & { queue: { key: string; color: string; icon: IconName }[]; children: React.ReactNode }) {
   const t = useTheme();
   const win = useWindowDimensions();
   const scroll = useRef<ScrollView>(null);
@@ -285,7 +289,7 @@ export function Frame({ queue, count, before, onStop, children }: Pick<Pieces, '
         bounces={false}
         overScrollMode="never"
       >
-        <DropScene drops={drops} width={win.width} asked={asked} />
+        <DropScene drops={drops} width={win.width} icons={Object.fromEntries(queue.map((q) => [q.key, q.icon]))} asked={asked} />
         {children}
       </ScrollView>
     </FrameContext.Provider>
@@ -295,7 +299,7 @@ export function Frame({ queue, count, before, onStop, children }: Pick<Pieces, '
 const COLUMN = { width: '100%', maxWidth: space.column, alignSelf: 'center' } as const;
 
 /** What stands in the drop. The drop is drawn as deep as this turns out to be. */
-export function Upper({ skill, title, children }: { skill: Pick<Skill, 'name'>; title: string; children: React.ReactNode }) {
+export function Upper({ skill, title, children }: { skill: Pick<Skill, 'name' | 'icon'>; title: string; children: React.ReactNode }) {
   const f = useContext(FrameContext)!;
   const insets = useSafeAreaInsets();
   const room = Math.min(useWindowDimensions().width, space.column) - 52;
@@ -305,47 +309,34 @@ export function Upper({ skill, title, children }: { skill: Pick<Skill, 'name'>; 
       <Settle ready={f.sized} style={{ flexGrow: 1 }}>
         <View style={[COLUMN, { flexGrow: 1, paddingTop: insets.top + (f.short ? 8 : 16), paddingHorizontal: 26, paddingBottom: f.short ? 28 : 44 }]}>
           <Row style={{ justifyContent: 'space-between' }}>
-            <Press onPress={f.onStop} accessibilityLabel="Stop for now" style={{ width: TOUCH, height: TOUCH, marginLeft: -12, alignItems: 'center', justifyContent: 'center' }}>
-              <Close color={ON_HUE} />
-            </Press>
-            <Txt v="secondary" c={ON_HUE} style={{ fontWeight: '500' }}>
-              {f.count}
-            </Txt>
-          </Row>
-          {f.before ? (
-            <Row gap={12} style={{ justifyContent: 'center' }}>
-              {/* A long title gives way, never when it comes back. */}
-              <Row gap={0} style={{ flexShrink: 1, minWidth: 0 }}>
-                <Txt v="small" c={ON_HUE} numberOfLines={1} style={{ flexShrink: 1 }}>
-                  {f.before.title}
-                </Txt>
-                <Txt v="small" c={ON_HUE} numberOfLines={1} style={{ flexShrink: 0 }}>
-                  {`: ${f.before.now}`}
-                </Txt>
-              </Row>
-              <Press
+            <IconButton name="close" label="Stop for now" edge="left" color={ON_HUE} onPress={f.onStop} />
+            <Steps {...f.count} room={room - 2 * TOUCH} />
+            {f.before ? (
+              <IconButton
+                name="undo"
+                label={`Undo. ${f.before.title}: ${f.before.now}`}
+                edge="right"
+                color={ON_HUE}
                 onPress={() => {
                   reverted();
                   f.before?.undo();
                 }}
-                style={{ minHeight: TOUCH, justifyContent: 'center' }}
-              >
-                <Txt v="small" c={ON_HUE} style={{ fontWeight: '600', textDecorationLine: 'underline' }}>
-                  Undo
-                </Txt>
-              </Press>
-            </Row>
-          ) : null}
+              />
+            ) : (
+              <View style={{ width: TOUCH }} />
+            )}
+          </Row>
 
           <View style={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: f.short ? 4 : 16 }}>
-            <Txt v="secondary" c={ON_HUE} style={{ fontWeight: '500', textAlign: 'center' }}>
+            <Icon name={iconOf(skill)} size={f.short ? 44 : 64} weight={1.6} color={ON_HUE} />
+            <Txt v="rowTitle" c={ON_HUE} style={{ marginTop: f.short ? 6 : 14, textAlign: 'center' }}>
               {skill.name}
             </Txt>
             <Txt
               v="topicTitle"
               accessibilityRole="header"
               c={ON_HUE}
-              style={{ marginTop: 8, marginBottom: 10, fontSize: size, lineHeight: Math.round(size * 1.18), textAlign: 'center' }}
+              style={{ marginTop: 4, marginBottom: 14, fontSize: size, lineHeight: Math.round(size * 1.18), textAlign: 'center' }}
             >
               {title}
             </Txt>
@@ -375,20 +366,30 @@ export function Lower({ question, children }: { question: string; children: Reac
   );
 }
 
-export const OnHue = ({ children, bold, left }: { children: React.ReactNode; bold?: boolean; left?: boolean }) => (
+const OnHue = ({ children, bold, left }: { children: React.ReactNode; bold?: boolean; left?: boolean }) => (
   <Txt c={ON_HUE} style={{ maxWidth: left ? undefined : 300, textAlign: left ? 'left' : 'center', fontWeight: bold ? '600' : '400' }}>
     {children}
   </Txt>
 );
 
-/** A button on the subject's colour. The filled ones are below, where the rating is. */
-function Outline({ label, onPress }: { label: string; onPress: () => void }) {
+/** An icon and a few words, on the subject's colour. */
+export function Do({ icon, children, say, bold }: { icon: IconName; children: string; say?: string; bold?: boolean }) {
   return (
-    <Press
-      onPress={onPress}
-      style={{ minHeight: 48, marginTop: 16, paddingHorizontal: 22, borderRadius: 24, borderWidth: 2, borderColor: 'rgba(255,255,255,0.75)', justifyContent: 'center' }}
-    >
-      <Txt c={ON_HUE} style={{ fontWeight: '600' }}>
+    <Row gap={10} style={{ maxWidth: 300 }}>
+      <Icon name={icon} size={24} color={ON_HUE} />
+      <Txt v="rowTitle" c={ON_HUE} accessibilityLabel={say} style={{ flexShrink: 1, fontWeight: bold ? '600' : '500' }}>
+        {children}
+      </Txt>
+    </Row>
+  );
+}
+
+/** Filled, like Start on Today, so that it is plainly a button. */
+function Show({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Press onPress={onPress} style={{ minHeight: 52, minWidth: 148, marginTop: 22, paddingHorizontal: 24, borderRadius: 26, flexDirection: 'row', gap: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: ON_HUE }}>
+      <Icon name="eye" size={26} color={ON_HUE_INK} />
+      <Txt v="heading" c={ON_HUE_INK}>
         {label}
       </Txt>
     </Press>
@@ -398,7 +399,8 @@ function Outline({ label, onPress }: { label: string; onPress: () => void }) {
 /** Something extra. It must not look like the next step. */
 function Aside({ label, onPress }: { label: string; onPress: () => void }) {
   return (
-    <Press onPress={onPress} style={{ minHeight: TOUCH, marginTop: 10, justifyContent: 'center' }}>
+    <Press onPress={onPress} style={{ minHeight: TOUCH, marginTop: 10, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <Icon name="ask" size={20} color={ON_HUE} />
       <Txt v="secondary" c={ON_HUE} style={{ textDecorationLine: 'underline' }}>
         {label}
       </Txt>
@@ -406,7 +408,30 @@ function Aside({ label, onPress }: { label: string; onPress: () => void }) {
   );
 }
 
-type Answer = { key: string; label: string; when: string; name: string; onPress: () => void };
+/** Where the day is: a dot for each thing in it, and a longer one for the one that is on. A very full day is counted instead. */
+function Steps({ at, of, room }: { at: number; of: number; room: number }) {
+  const name = `${at} of ${of}`;
+  if (of * 14 + 16 > room)
+    return (
+      <Txt v="secondary" c={ON_HUE} style={{ fontWeight: '500' }}>
+        {name}
+      </Txt>
+    );
+  return (
+    <Row gap={6} style={{ height: TOUCH }}>
+      <View accessible accessibilityRole="image" accessibilityLabel={name} style={{ flexDirection: 'row', gap: 6 }}>
+        {Array.from({ length: of }, (_, i) => (
+          <View key={i} style={{ width: i === at - 1 ? 24 : 8, height: 8, borderRadius: 4, backgroundColor: ON_HUE, opacity: i < at ? 1 : 0.45 }} />
+        ))}
+      </View>
+    </Row>
+  );
+}
+
+/** What is seen is the icon and what is under it. `name` says all of it. */
+type Answer = { key: string; icon: IconName; under: string; name: string; onPress: () => void };
+
+export const RATING_ICON: Record<Rating, IconName> = { failed: 'no', hard: 'wave', ok: 'ok', easy: 'easy', pushed: 'skip' };
 
 /** The answers as one string of beads, growing with how long each keeps the topic away. */
 export function Answers({ answers }: { answers: Answer[] }) {
@@ -440,12 +465,10 @@ export function Answers({ answers }: { answers: Answer[] }) {
           }}
         >
           <Arrive on={count} opening={reshaped} delay={motion.blob * 0.5} style={{ alignItems: 'center' }}>
+            <Icon name={a.icon} size={(count === 4 ? [26, 28, 30, 34][i] : 34) * Math.min(1, k)} weight={2.4} color={t.c.accFg} />
             {/* A bead cannot grow, so its words stop before they spill out of it. */}
-            <Txt c={t.c.accFg} maxFontSizeMultiplier={1.15} style={{ fontSize: k < 0.9 ? 14 : 16, lineHeight: 21, fontWeight: '600' }}>
-              {a.label}
-            </Txt>
-            <Txt c={t.c.accFg} maxFontSizeMultiplier={1.1} numberOfLines={1} style={{ fontSize: k < 0.9 ? 11 : 12, lineHeight: 16 }}>
-              {a.when}
+            <Txt c={t.c.accFg} maxFontSizeMultiplier={1.1} numberOfLines={1} style={{ marginTop: 2, fontSize: count === 2 ? 16 : k < 0.9 ? 11 : 13, lineHeight: count === 2 ? 22 : 17, fontWeight: count === 2 ? '600' : '500' }}>
+              {a.under}
             </Txt>
           </Arrive>
         </Press>
@@ -467,7 +490,7 @@ function Arrive({ on, opening = false, delay = motion.disclose * 0.8, style, chi
     seen.current = on;
     if (reduceMotion) return v.setValue(1);
     // Not quite nothing: iOS gives no touches to a view it cannot see.
-    v.setValue(0.02);
+    v.setValue(HIDDEN);
     Animated.timing(v, { toValue: 1, delay, duration: motion.press, easing: Easing.out(Easing.quad), useNativeDriver: NATIVE_DRIVER }).start();
   }, [delay, on, reduceMotion, v]);
   return <Animated.View style={[style, { opacity: v }]}>{children}</Animated.View>;
@@ -475,19 +498,8 @@ function Arrive({ on, opening = false, delay = motion.disclose * 0.8, style, chi
 
 export const inBead = (days: number) => {
   const n = Math.max(1, Math.round(days));
-  return n === 1 ? 'tomorrow' : `${n} days`;
+  return `${n} ${n === 1 ? 'day' : 'days'}`;
 };
-
-function Quiet({ label, onPress, expanded }: { label: string; onPress: () => void; expanded?: boolean }) {
-  const t = useTheme();
-  return (
-    <Press onPress={onPress} accessibilityState={expanded === undefined ? undefined : { expanded }} style={{ minHeight: 48, justifyContent: 'center' }}>
-      <Txt v="secondary" c={t.c.mut}>
-        {label}
-      </Txt>
-    </Press>
-  );
-}
 
 /* ------------------------------------------------------------- one topic */
 
@@ -515,6 +527,7 @@ function TopicCard({ item, onRate, onClaude }: { item: PlanItem; onRate: (r: Rat
         <Arrive on={why} style={{ alignItems: 'center' }}>
           {why ? (
             <View style={{ gap: 8 }}>
+              <OnHue bold>{item.method}</OnHue>
               {item.reasons.slice(0, 3).map((reason) => (
                 <OnHue key={reason}>{reason}</OnHue>
               ))}
@@ -532,15 +545,19 @@ function TopicCard({ item, onRate, onClaude }: { item: PlanItem; onRate: (r: Rat
               ))}
             </View>
           ) : (
-            <>
-              <OnHue>{item.method}</OnHue>
+            <View style={{ gap: 8, alignItems: 'center' }}>
+              <Do icon="pencil" say={item.method}>
+                {methodShort(item)}
+              </Do>
               {topic.sub_skill ? <OnHue>{`Start with: ${topic.sub_skill}`}</OnHue> : null}
-            </>
+            </View>
           )}
 
           {watch.length && !why ? (
-            <View style={{ marginTop: 14 }}>
-              <OnHue bold>{`Watch for: ${watch.map((m) => m.text).join('. ')}`}</OnHue>
+            <View style={{ marginTop: 14, alignItems: 'center' }}>
+              <Do bold icon="mistake" say={`Watch for: ${watch.map((m) => m.text).join('. ')}`}>
+                {watch.map((m) => m.text).join('. ')}
+              </Do>
             </View>
           ) : null}
           {topic.cue && !why ? (
@@ -557,7 +574,7 @@ function TopicCard({ item, onRate, onClaude }: { item: PlanItem; onRate: (r: Rat
                   {topic.encoding ? <OnHue>{`Your hook: ${topic.encoding}`}</OnHue> : null}
                 </View>
               ) : (
-                <Outline label={topic.answer ? 'Show the answer' : 'Show your hook'} onPress={() => ask(() => setOpen(true))} />
+                <Show label={topic.answer ? 'Show answer' : 'Show your hook'} onPress={() => ask(() => setOpen(true))} />
               )
             ) : null}
             {doc.settings.claude_questions ? <Aside label="Practise with Claude" onPress={onClaude} /> : null}
@@ -568,15 +585,15 @@ function TopicCard({ item, onRate, onClaude }: { item: PlanItem; onRate: (r: Rat
         <Answers
           answers={previews.map(({ rating, days }) => ({
             key: rating,
-            label: RATING_LABEL[rating],
-            when: inBead(days),
+            icon: RATING_ICON[rating],
+            under: inBead(days),
             name: `${RATING_LABEL[rating]}. ${RATING_HELP[rating]}. ${backIn(days)}`,
             onPress: () => onRate(rating),
           }))}
         />
         <Row style={{ marginTop: short ? 8 : 28, marginHorizontal: 8, justifyContent: 'space-between' }}>
-          <Quiet label="Didn't get to it" onPress={() => onRate('pushed')} />
-          <Quiet label={why ? 'Hide why' : 'Why this?'} expanded={why} onPress={() => ask(() => setWhy((w) => !w))} />
+          <IconButton name="skip" size={26} label="Didn't get to it" onPress={() => onRate('pushed')} />
+          <IconButton name="why" size={26} label={why ? 'Hide why' : 'Why this?'} expanded={why} onPress={() => ask(() => setWhy((w) => !w))} />
         </Row>
       </Lower>
     </>
@@ -602,18 +619,19 @@ function ClaudeButton({ label, text }: { label: string; text: string }) {
 function HomeworkCard({ step, onDone, onLater }: { step: HomeworkStep; onDone: () => void; onLater: () => void }) {
   const { day } = useStore();
   const { homework, skill } = step;
-  const left = daysBetween(day, homework.due_on);
-  const due = left < 0 ? `was due ${formatLong(homework.due_on)}` : left <= 1 ? `due ${inWords(left)}` : `due ${formatLong(homework.due_on)}`;
+  const { how, say } = dueHow(homework.due_on, day);
   return (
     <>
       <Upper skill={skill} title={homework.title}>
-        <OnHue>{`Homework, ${due}. Do a part of it or finish it.`}</OnHue>
+        <Do icon="homework" say={say}>
+          {how}
+        </Do>
       </Upper>
       <Lower question="Is it finished?">
         <Answers
           answers={[
-            { key: 'later', label: 'Not yet', when: 'back tomorrow', name: 'Not finished yet. Back tomorrow', onPress: onLater },
-            { key: 'done', label: "It's done", when: 'off your list', name: "It's done. Off your list", onPress: onDone },
+            { key: 'later', icon: 'skip', under: 'Not yet', name: 'Not finished yet. Back tomorrow', onPress: onLater },
+            { key: 'done', icon: 'ok', under: "It's done", name: "It's done. Off your list", onPress: onDone },
           ]}
         />
         <View style={{ height: 24 }} />
@@ -633,8 +651,9 @@ function MistakeCard({ step, onDone }: { step: MistakeStep; onDone: (again: bool
   return (
     <>
       <Upper skill={skill} title={topic.title}>
-        <OnHue>A mistake to fix:</OnHue>
-        <OnHue bold>{mistake.text}</OnHue>
+        <Do bold icon="mistake" say={`A mistake to fix: ${mistake.text}`}>
+          {mistake.text}
+        </Do>
         <View style={{ height: 12 }} />
         <OnHue>{skill.genre === 'reasoning' ? 'Do one problem where it can happen, and watch for it.' : 'Practise the part where it happens, and watch for it.'}</OnHue>
         {doc.settings.claude_questions ? <ClaudeButton label="Get a problem from Claude" text={mistakeMessage(mistake.text, topic, skill)} /> : null}
@@ -642,8 +661,8 @@ function MistakeCard({ step, onDone }: { step: MistakeStep; onDone: (again: bool
       <Lower question="Did it happen again?">
         <Answers
           answers={[
-            { key: 'again', label: 'Yes', when: inBead(SOON), name: `Yes, it happened again. ${backIn(SOON)}`, onPress: () => onDone(true) },
-            { key: 'clean', label: 'No', when: staysAway(step) ? 'fixed' : inBead(LATER), name: `No, it stayed away. ${staysAway(step) ? 'Fixed' : backIn(LATER)}`, onPress: () => onDone(false) },
+            { key: 'again', icon: 'review', under: 'Yes', name: `Yes, it happened again. ${backIn(SOON)}`, onPress: () => onDone(true) },
+            { key: 'clean', icon: 'ok', under: 'No', name: `No, it stayed away. ${staysAway(step) ? 'Fixed' : backIn(LATER)}`, onPress: () => onDone(false) },
           ]}
         />
         <View style={{ height: 24 }} />
@@ -661,7 +680,9 @@ function ExamCard({ step, onDone, onLater }: { step: ExamStep; onDone: () => voi
   return (
     <>
       <Upper skill={skill} title="Practice exam">
-        <OnHue>{`The exam is ${inWords(daysBetween(day, on))}. Do a whole one on paper, with a clock and without notes.`}</OnHue>
+        <Do icon="cap">{`Exam ${inWords(daysBetween(day, on))}`}</Do>
+        <View style={{ height: 8 }} />
+        <Do icon="clock">A whole one, timed, no notes</Do>
         <View style={{ marginTop: 14 }}>
           <OnHue bold>{`Use: ${past.name}`}</OnHue>
         </View>
@@ -670,8 +691,8 @@ function ExamCard({ step, onDone, onLater }: { step: ExamStep; onDone: () => voi
       <Lower question="Have you done it?">
         <Answers
           answers={[
-            { key: 'later', label: 'Not today', when: 'back tomorrow', name: 'Not today. Back tomorrow', onPress: onLater },
-            { key: 'done', label: "It's done", when: 'see how it went', name: "It's done. Say how it went", onPress: onDone },
+            { key: 'later', icon: 'skip', under: 'Not today', name: 'Not today. Back tomorrow', onPress: onLater },
+            { key: 'done', icon: 'ok', under: "It's done", name: "It's done. Say how it went", onPress: onDone },
           ]}
         />
         <View style={{ height: 24 }} />

@@ -19,7 +19,7 @@ import { uid } from './uid';
 export type NewSkill = { name: string; genre: Genre; physical_kind: PhysicalKind | null; level?: string | null; target_date?: Day | null; calibration?: number };
 
 /** The parts of a skill that can be changed after it is made. */
-export type SkillEdit = Partial<Pick<Skill, 'name' | 'level' | 'target_date' | 'calibration' | 'genre' | 'physical_kind'>>;
+export type SkillEdit = Partial<Pick<Skill, 'name' | 'level' | 'target_date' | 'calibration' | 'genre' | 'physical_kind' | 'icon'>>;
 
 /** The parts of a topic that can be edited by hand. */
 export type TopicEdit = Partial<Pick<Topic, 'title' | 'sub_skill' | 'cue' | 'answer' | 'encoding' | 'exam_weight'>>;
@@ -54,6 +54,7 @@ export function addSkill(doc: Doc, input: NewSkill, at: string): { doc: Doc; ski
     genre: input.genre,
     physical_kind: input.physical_kind,
     hue_index: nextHue(doc.skills),
+    icon: null,
     level: words(input.level),
     target_date: input.target_date ?? null,
     calibration: input.calibration ?? 1,

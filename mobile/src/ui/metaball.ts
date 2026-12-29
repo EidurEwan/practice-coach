@@ -116,9 +116,10 @@ export function jointEnds(j: Joint) {
  * change would be a line across the joint, so then it goes on into `b`, which
  * has to be filled with it too. Its far side always keeps its own colour, and
  * so does the side where the `next` one holds on to it: what joins those two
- * starts in one colour, and would show an edge against a change.
+ * starts in one colour, and would show an edge against a change. `held` is how
+ * far it holds on, from 0 to 1.
  */
-export function blendEnds(a: Circle, b: Circle, next?: Circle) {
+export function blendEnds(a: Circle, b: Circle, next?: Circle, held = 1) {
   const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
   const [ux, uy] = [(b.x - a.x) / d, (b.y - a.y) / d];
   const gap = d - a.r - b.r;
@@ -126,7 +127,8 @@ export function blendEnds(a: Circle, b: Circle, next?: Circle) {
   if (next) {
     const n = Math.hypot(next.x - b.x, next.y - b.y) || 1;
     const turn = acos(-(ux * (next.x - b.x) + uy * (next.y - b.y)) / n);
-    length = Math.min(length, Math.max(1, gap + b.r * (1 - Math.cos(Math.max(0, turn - 0.35)))));
+    const short = Math.min(length, Math.max(1, gap + b.r * (1 - Math.cos(Math.max(0, turn - 0.35)))));
+    length += (short - length) * held;
   }
   const [x1, y1] = [a.x + ux * a.r, a.y + uy * a.r];
   return { x1, y1, x2: x1 + ux * length, y2: y1 + uy * length };
@@ -199,7 +201,7 @@ export function swollen(items: Named[], { width, bottom }: { width: number; bott
   const r = domeRadius(width);
   return items.slice(0, TAIL + 1).map((it, i) => {
     if (!i) return { ...it, x: 0, y: bottom - r, r, stretch: Math.max(0, bottom - r) };
-    return i === 1 ? { ...it, x: 0, y: bottom + 10, r: 22, stretch: 0 } : { ...it, x: 0, y: bottom - 40, r: 8, stretch: 0 };
+    return i === 1 ? { ...it, x: 0, y: bottom + 14, r: 27, stretch: 0 } : { ...it, x: 0, y: bottom - 40, r: 8, stretch: 0 };
   });
 }
 
@@ -237,8 +239,8 @@ export function fitWord(text: string, base: number, width: number): number {
 
 /* ------------------------------------------------------------- subjects */
 
-/** Room for two outlines (see LINE) and a little between them. */
-const GAP = 10;
+/** The outlines (see LINE) take 9 of it, and the rest is what is seen between them. */
+const GAP = 18;
 
 /**
  * Subjects as circles, bigger the more topics they hold. Each one goes in turn
@@ -256,6 +258,36 @@ export function packSubjects(subjects: { name: string; topics: number }[], width
     circles.push(placeUnder(circles, r, width, i % 2 === 1));
   });
   return { circles, height: Math.max(0, ...circles.map((c) => c.y + c.r)) };
+}
+
+/**
+ * A place for the small circle that comes after them all: the highest hollow
+ * under two others, as far from the one as from the other. Hanging from only
+ * one, or pushed against the side, it looks left over.
+ */
+export function placeBetween(circles: Circle[], r: number, width: number): Circle {
+  let best: Circle | null = null;
+  circles.forEach((a, i) =>
+    circles.slice(i + 1).forEach((b) => {
+      const [p, q] = a.x <= b.x ? [a, b] : [b, a];
+      const [rp, rq] = [p.r + r + GAP, q.r + r + GAP];
+      const d = Math.hypot(q.x - p.x, q.y - p.y);
+      if (d >= rp + rq) return;
+      const along = (d * d + rp * rp - rq * rq) / (2 * d);
+      const off = Math.sqrt(Math.max(0, rp * rp - along * along));
+      const [ux, uy] = [(q.x - p.x) / d, (q.y - p.y) / d];
+      const c = { x: p.x + ux * along - uy * off, y: p.y + uy * along + ux * off, r };
+      // Held from both sides, or it is under one of them and only touched by the other.
+      const held = c.x > p.x && c.x < q.x;
+      const free = c.x >= r && c.x <= width - r && c.y >= r && circles.every((o) => Math.hypot(o.x - c.x, o.y - c.y) > o.r + r + GAP - 0.01);
+      if (held && free && (!best || c.y < best.y)) best = c;
+    }),
+  );
+  if (best) return best;
+  // Beside the last one, level with it, or under it where there is no room.
+  const last = circles[circles.length - 1];
+  const beside = last && [last.x + last.r + GAP + r, last.x - last.r - GAP - r].find((x) => x >= r && x <= width - r && circles.every((o) => Math.hypot(o.x - x, o.y - last.y) > o.r + r + GAP - 0.01));
+  return beside === undefined ? placeUnder(circles, r, width, circles.length % 2 === 1) : { x: beside, y: last.y, r };
 }
 
 /** The highest free place for one more circle, looked for from the left or the right. */

@@ -53,7 +53,7 @@ describe('the shapes a subject takes', () => {
 });
 
 describe('between the list and a page', () => {
-  const item = (id: string, topics = 3): SubjectItem => ({ id, name: id, color: `#${id}`, topics, about: '', note: '', label: id });
+  const item = (id: string, topics = 3): SubjectItem => ({ id, name: id, color: `#${id}`, topics, icon: 'book', percent: 0, label: id });
   const items = [item('aaa'), item('bbb', 9)];
   let page: ReactTestRenderer;
 

@@ -25,6 +25,11 @@ describe('a travelling control', () => {
     expect(bottom - top).toBeGreaterThan(20);
   });
 
+  it('only gets longer when it is round, with no pinch in the middle', () => {
+    const ys = (d: string) => [...d.matchAll(/C[^CAVZ]+/g)].map((m) => Number(m[0].slice(1).split(' ')[5]));
+    expect(ys(stretchPath(52, 4, { ...bar, width: 44 }))).toEqual([4, 4, 48, 48]);
+  });
+
   it('draws the same whichever way it goes, and never breaks into NaN', () => {
     expect(stretchPath(4, 90, bar)).toBe(stretchPath(90, 4, bar));
     for (let x = 0; x < 300; x += 7) expect(stretchPath(x, 4, { ...bar, height: 26, width: 26 })).not.toMatch(/NaN|Infinity/);

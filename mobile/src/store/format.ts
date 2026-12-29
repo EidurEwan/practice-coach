@@ -115,6 +115,7 @@ export function withDefaults<T>(collection: string, row: T): T {
       target_date: null,
       paused_at: null,
       ...r,
+      icon: typeof r.icon === 'string' ? r.icon : null,
       homework: Array.isArray(r.homework) ? r.homework : [],
       past_exams: Array.isArray(r.past_exams) ? r.past_exams.filter((e) => isObject(e) && typeof e.id === 'string' && typeof e.name === 'string') : [],
       practice_exams: Array.isArray(r.practice_exams) ? r.practice_exams.filter(isDay) : [],
